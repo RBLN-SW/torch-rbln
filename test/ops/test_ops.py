@@ -729,6 +729,10 @@ class TestCommon(TestCase):
                 ("floor", ""),
                 ("log", ""),
                 ("nn.functional.silu", ""),
+                ("maximum", ""),
+                ("minimum", ""),
+                ("max", "binary"),
+                ("min", "binary"),
             }:
                 # The device has no inf/nan: an overflow lands on a value torch
                 # reads as nan.
