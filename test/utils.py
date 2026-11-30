@@ -18,6 +18,8 @@ from torch_rbln._internal.rdma_env import apply_default_rbln_network_environment
 
 SUPPORTED_DTYPES = list(SupportedDtypes.dispatch)
 
+FP32_DEVICE_RANGE = (2.0**-29, 8.0e9)
+
 _DEFAULT_DISTRIBUTED_MASTER_PORT = "29604"
 
 
@@ -61,6 +63,16 @@ def assert_device_resident_dtype(dtype: torch.dtype) -> None:
     """
     advertised = torch.accelerator.get_device_capability()["supported_dtypes"]
     assert dtype in advertised, f"{dtype} is not device-resident; advertised: {advertised}"
+
+
+def assert_rounding_close(actual: torch.Tensor, expected: torch.Tensor, x: torch.Tensor) -> None:
+    """Compare `ceil`/`floor` exactly, except ±1 where `x` is within one compDtype ulp
+    of an integer or below the fp32 range the device keeps (flushed to zero)."""
+    x = x.detach().cpu().float()
+    actual, expected = actual.cpu(), expected.cpu()
+    loose = ((x - x.round()).abs() <= x.abs() * 2**-9) | (x.abs() < FP32_DEVICE_RANGE[0])
+    torch.testing.assert_close(actual[~loose], expected[~loose], rtol=0, atol=0, equal_nan=True)
+    torch.testing.assert_close(actual[loose], expected[loose], rtol=0, atol=1, equal_nan=True)
 
 
 def set_deterministic_seeds(seed: int):

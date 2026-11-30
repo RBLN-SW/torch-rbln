@@ -17,7 +17,7 @@ import torch
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
 from torch.testing._internal.common_utils import parametrize, run_tests, TestCase
 
-from test.utils import SUPPORTED_DTYPES
+from test.utils import assert_rounding_close, SUPPORTED_DTYPES
 from torch_rbln import _C
 from torch_rbln._internal import ops_utils
 from torch_rbln._internal.ops_utils import (
@@ -1568,14 +1568,19 @@ class TestViewOpsOnDevice(TestCase):
     def test_unary_abs_permute(self, base_shape, perm):
         self._check_unary(torch.abs, base_shape, perm)
 
-    # fp16 inputs near an integer can round onto it on the device.
+    def _check_rounding(self, op_callable, base_shape, perm):
+        t = self._make_permuted(base_shape, perm, device=self.rbln_device)
+        result = op_callable(t)
+        self.assertEqual(result.device, self.rbln_device)
+        assert_rounding_close(result, op_callable(t.cpu()), t)
+
     @parametrize("base_shape,perm", PERMUTE_PATTERNS)
     def test_unary_ceil_permute(self, base_shape, perm):
-        self._check_unary(torch.ceil, base_shape, perm, atol=1, rtol=0)
+        self._check_rounding(torch.ceil, base_shape, perm)
 
     @parametrize("base_shape,perm", PERMUTE_PATTERNS)
     def test_unary_floor_permute(self, base_shape, perm):
-        self._check_unary(torch.floor, base_shape, perm, atol=1, rtol=0)
+        self._check_rounding(torch.floor, base_shape, perm)
 
     @parametrize("base_shape,perm", PERMUTE_PATTERNS)
     def test_unary_sigmoid_permute(self, base_shape, perm):

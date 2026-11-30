@@ -80,7 +80,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_map
 
 from test.filters import custom_instantiate_device_type_tests
-from test.utils import measure_cpu_fallbacks
+from test.utils import assert_rounding_close, FP32_DEVICE_RANGE, measure_cpu_fallbacks
 from torch_rbln._internal.device_arch_utils import is_atom_device
 
 
@@ -281,8 +281,6 @@ def assert_equal_where_specials_match(
             idx = torch.nonzero(mismatch, as_tuple=False)
             raise AssertionError(f"Mismatch at finite/special boundary: {idx}")
 
-
-_FP32_DEVICE_RANGE = (2.0**-29, 8.0e9)
 
 _FP32_NONCONTIG_DEVICE_OPS = {
     ("_softmax_backward_data", ""),
@@ -710,7 +708,7 @@ class TestCommon(TestCase):
         device_range_arith = fp32_arith
         if fp32_arith:
             ignore_inf_nan = True
-            custom_float16_safe_range = _FP32_DEVICE_RANGE
+            custom_float16_safe_range = FP32_DEVICE_RANGE
 
         if dtype is torch.bfloat16:
             if (op.name, op.variant_test_name) in {
@@ -731,7 +729,7 @@ class TestCommon(TestCase):
                 # comes back saturated or as a special value.
                 if is_atom_device():
                     device_range_arith = True
-                    custom_float16_safe_range = _FP32_DEVICE_RANGE
+                    custom_float16_safe_range = FP32_DEVICE_RANGE
             elif (op.name, op.variant_test_name) == ("div", "no_rounding_mode"):
                 # Near-zero denominator → outlier huge-finite (~1e37) on NPU vs
                 # the CPU finite value. Both sides stay finite (no boundary signal
@@ -814,7 +812,7 @@ class TestCommon(TestCase):
                         cuda_results.shape,
                     )
                 if device_range_arith:
-                    low, high = _FP32_DEVICE_RANGE
+                    low, high = FP32_DEVICE_RANGE
                     custom_float16_input_mask = _custom_float16_input_safe_mask(
                         cpu_sample.input,
                         cpu_sample.args,
@@ -1182,13 +1180,14 @@ class TestCommon(TestCase):
                 ("sum", ""),
             }:
                 assert_kwargs = {"rtol": 0.2, "atol": 1.0}
-            elif dtype in (torch.float16, torch.float32) and (op.name, op.variant_test_name) in _ROUNDING_OPS:
-                assert_kwargs = {"rtol": 0, "atol": 1}
             # fp32: the contiguous sample runs on the device in its narrower
             # compDtype, the noncontiguous one on the CPU.
             elif dtype is torch.float32 and (op.name, op.variant_test_name) in _FP32_NONCONTIG_DEVICE_OPS:
                 assert_kwargs = {"rtol": 0.005, "atol": 0.05}
-            self.assertEqual(actual, expected, **assert_kwargs)
+            if dtype in (torch.float16, torch.float32) and (op.name, op.variant_test_name) in _ROUNDING_OPS:
+                assert_rounding_close(actual, expected, t_inp)
+            else:
+                self.assertEqual(actual, expected, **assert_kwargs)
 
             # Validate backward
             # Short-circuits if the op doesn't support grad in this device x dtype
