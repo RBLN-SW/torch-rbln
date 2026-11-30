@@ -176,7 +176,7 @@ def _build_plan(rows: torch.Tensor, cols: torch.Tensor, b: int, v: int, device: 
     slot_key, slot_of = torch.unique(key, return_inverse=True)
     slot_b, slot_row = slot_key // nrows, slot_key % nrows
     count = torch.bincount(slot_b, minlength=b)
-    # The row ops take at least 64 rows per batch row.
+    # The compiler's row scatter needs at least 64 rows per batch row.
     t = _next_pow2(int(count.max()), 64)
     if t > nrows:
         return None
