@@ -17,12 +17,12 @@ supported-markers = [
 
 [manifest]
 constraints = [
-    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod" },
-    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod", index = "https://pypi.rebellions.in/simple/" },
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'", specifier = "==0.13.0.dev0" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", specifier = "==0.13.0.dev0", index = "https://pypi.rebellions.in/simple/" },
 ]
 build-constraints = [
-    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod" },
-    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod", index = "https://pypi.rebellions.in/simple/" },
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'", specifier = "==0.13.0.dev0" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", specifier = "==0.13.0.dev0", index = "https://pypi.rebellions.in/simple/" },
 ]
 
 [[package]]
@@ -999,7 +999,7 @@ wheels = [
 
 [[package]]
 name = "rebel-compiler"
-version = "0.12.1.dev1066+gbd599d1e.prod"
+version = "0.13.0.dev0"
 source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux'",
@@ -1025,15 +1025,15 @@ dependencies = [
     { name = "typing-extensions", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
 ]
 wheels = [
-    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp311-cp311-manylinux_2_34_x86_64.whl", hash = "md5:a60fdad803d01a8a8ae63e73ff61d6e9" },
-    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp312-cp312-manylinux_2_34_x86_64.whl", hash = "md5:342a38f02061111cc2e97bbd9dc0317b" },
-    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "md5:ed4a13d9440f169ba9d088aeee939e56" },
-    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp314-cp314-manylinux_2_34_x86_64.whl", hash = "md5:f89acf6cc7b4f0531783f3a309e3b1a5" },
+    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.13.0.dev0/rebel_compiler-0.13.0.dev0-cp311-cp311-manylinux_2_34_x86_64.whl", hash = "md5:a5c02103bbc54b7ff779af74533e72b9" },
+    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.13.0.dev0/rebel_compiler-0.13.0.dev0-cp312-cp312-manylinux_2_34_x86_64.whl", hash = "md5:5c40b23fcf9cda1d1a648742314667e0" },
+    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.13.0.dev0/rebel_compiler-0.13.0.dev0-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "md5:1d595493eccfd410091e1e9cdcb25c16" },
+    { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.13.0.dev0/rebel_compiler-0.13.0.dev0-cp314-cp314-manylinux_2_34_x86_64.whl", hash = "md5:b377b720dd7eb403eb258194e591de0f" },
 ]
 
 [[package]]
 name = "rebel-compiler"
-version = "0.12.1.dev1066+gbd599d1e.prod"
+version = "0.13.0.dev0"
 source = { registry = "https://pypi.rebellions.in/simple/" }
 resolution-markers = [
     "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
@@ -1057,12 +1057,6 @@ dependencies = [
     { name = "tornado", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "tqdm", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "typing-extensions", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
-]
-wheels = [
-    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp311-cp311-manylinux_2_34_aarch64.whl", hash = "sha256:8f7b7ec89342693cfcb9e0136ee7df2de6648387e9b9e04d214c3153fe87003b" },
-    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:24e4a940ffb54e02b3b5255047eabca5bb58bfce92fdc08a35b42542c66c9df7" },
-    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp313-cp313-manylinux_2_34_aarch64.whl", hash = "sha256:6af35cb40f834579591cd5b49eef10d62b02d00b58151faa1fc82c3bd64f6a3e" },
-    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp314-cp314-manylinux_2_34_aarch64.whl", hash = "sha256:bccc40f2404696fca048422f9a5fe16a4da304935b4f49624e2048cbfd95f123" },
 ]
 
 [[package]]
@@ -1446,8 +1440,8 @@ dependencies = [
 
 [package.optional-dependencies]
 runtime = [
-    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
-    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.13.0.dev0", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.13.0.dev0", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
 ]
 
 [package.dev-dependencies]
@@ -1458,8 +1452,8 @@ build = [
     { name = "ninja", marker = "sys_platform == 'linux'" },
     { name = "packaging", marker = "sys_platform == 'linux'" },
     { name = "pyyaml", marker = "sys_platform == 'linux'" },
-    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
-    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.13.0.dev0", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.13.0.dev0", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "setuptools-scm", marker = "sys_platform == 'linux'" },
     { name = "torch", marker = "sys_platform == 'linux'" },
 ]
@@ -1485,8 +1479,8 @@ dev = [
     { name = "pytest", marker = "sys_platform == 'linux'" },
     { name = "pytest-xdist", marker = "sys_platform == 'linux'" },
     { name = "pyyaml", marker = "sys_platform == 'linux'" },
-    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
-    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.13.0.dev0", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.13.0.dev0", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "requests", marker = "sys_platform == 'linux'" },
     { name = "rumdl", marker = "sys_platform == 'linux'" },
     { name = "setuptools-scm", marker = "sys_platform == 'linux'" },
@@ -1520,8 +1514,8 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "rebel-compiler", marker = "platform_machine == 'aarch64' and extra == 'runtime'", specifier = "~=0.12.1.dev1066", index = "https://pypi.rebellions.in/simple/" },
-    { name = "rebel-compiler", marker = "platform_machine != 'aarch64' and extra == 'runtime'", specifier = "~=0.12.1.dev1066" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64' and extra == 'runtime'", specifier = "~=0.13.0.dev0", index = "https://pypi.rebellions.in/simple/" },
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64' and extra == 'runtime'", specifier = "~=0.13.0.dev0" },
     { name = "torch", specifier = "==2.13.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
 ]
 provides-extras = ["runtime"]
