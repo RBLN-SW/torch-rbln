@@ -66,8 +66,7 @@ def assert_device_resident_dtype(dtype: torch.dtype) -> None:
 
 
 def assert_rounding_close(actual: torch.Tensor, expected: torch.Tensor, x: torch.Tensor) -> None:
-    """Compare `ceil`/`floor` exactly, except ±1 where `x` is within one compDtype ulp
-    of an integer or below the fp32 range the device keeps (flushed to zero)."""
+    """Compare `ceil`/`floor` exactly, except ±1 near an integer or below fp32 range."""
     x = x.detach().cpu().float()
     actual, expected = actual.cpu(), expected.cpu()
     loose = ((x - x.round()).abs() <= x.abs() * 2**-9) | (x.abs() < FP32_DEVICE_RANGE[0])
