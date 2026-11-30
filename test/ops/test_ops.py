@@ -80,7 +80,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_map
 
 from test.filters import custom_instantiate_device_type_tests
-from test.utils import assert_rounding_close, FP32_DEVICE_RANGE, measure_cpu_fallbacks
+from test.utils import assert_rounding_close, COMP_DTYPE_ULP, FP32_DEVICE_RANGE, measure_cpu_fallbacks
 from torch_rbln._internal.device_arch_utils import is_atom_device
 
 
@@ -2284,8 +2284,22 @@ class TestCompositeCompliance(TestCase):
                     # nan vs zero equivalence
                     if (all_nan(a) and all_zero(b)) or (all_nan(b) and all_zero(a)):
                         return
+                if near_tie_inputs is not None:
+                    actual, expected = args
+                    a, b = near_tie_inputs
+                    near_tie = ((a - b).abs() <= torch.maximum(a.abs(), b.abs()) * COMP_DTYPE_ULP).float()
+                    for act, exp, x in zip(actual, expected, near_tie_inputs):
+                        slack = near_tie.sum_to_size(x.shape)
+                        diff = (act.cpu() - exp.cpu()).abs()
+                        self.assertTrue((diff <= slack + atol + rtol * exp.cpu().abs()).all(), f"{act} vs {exp}")
+                    return None
                 return self.assertEqual(*args, **kwargs, atol=atol, rtol=rtol)
 
+            # fp32 inputs within one compDtype ulp of each other can route the gradient to
+            # either side once the device holds them rounded.
+            near_tie_inputs = None
+            if dtype is torch.float32 and op.name in {"maximum", "minimum"}:
+                near_tie_inputs = [t.detach().cpu() for t in args[:2]]
             composite_compliance.check_backward_formula(
                 op.get_op(),
                 args,

@@ -20,6 +20,8 @@ SUPPORTED_DTYPES = list(SupportedDtypes.dispatch)
 
 FP32_DEVICE_RANGE = (2.0**-29, 8.0e9)
 
+COMP_DTYPE_ULP = 2.0**-9
+
 _DEFAULT_DISTRIBUTED_MASTER_PORT = "29604"
 
 
@@ -69,7 +71,7 @@ def assert_rounding_close(actual: torch.Tensor, expected: torch.Tensor, x: torch
     """Compare `ceil`/`floor` exactly, except ±1 near an integer or below fp32 range."""
     x = x.detach().cpu().float()
     actual, expected = actual.cpu(), expected.cpu()
-    loose = ((x - x.round()).abs() <= x.abs() * 2**-9) | (x.abs() < FP32_DEVICE_RANGE[0])
+    loose = ((x - x.round()).abs() <= x.abs() * COMP_DTYPE_ULP) | (x.abs() < FP32_DEVICE_RANGE[0])
     torch.testing.assert_close(actual[~loose], expected[~loose], rtol=0, atol=0, equal_nan=True)
     torch.testing.assert_close(actual[loose], expected[loose], rtol=0, atol=1, equal_nan=True)
 
