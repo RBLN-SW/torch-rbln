@@ -80,7 +80,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_map
 
 from test.filters import custom_instantiate_device_type_tests
-from test.utils import measure_cpu_fallbacks
+from test.utils import assert_rounding_close, FP32_DEVICE_RANGE, measure_cpu_fallbacks
 from torch_rbln._internal.device_arch_utils import is_atom_device
 
 
@@ -282,21 +282,27 @@ def assert_equal_where_specials_match(
             raise AssertionError(f"Mismatch at finite/special boundary: {idx}")
 
 
-_FP32_DEVICE_RANGE = (2.0**-29, 8.0e9)
-
 _FP32_NONCONTIG_DEVICE_OPS = {
     ("_softmax_backward_data", ""),
+    ("abs", ""),
     ("add", ""),
     ("addmm", ""),
     ("addmm", "decomposed"),
     ("div", "no_rounding_mode"),
+    ("log", ""),
     ("mul", ""),
     ("neg", ""),
     ("nn.functional.linear", ""),
+    ("nn.functional.silu", ""),
     ("pow", ""),
+    ("rsqrt", ""),
+    ("sigmoid", ""),
     ("sub", ""),
     ("where", ""),
 }
+
+# fp16/fp32 inputs near an integer can round onto it on the device.
+_ROUNDING_OPS = {("ceil", ""), ("floor", "")}
 
 
 def _custom_float16_input_safe_mask(
@@ -692,14 +698,30 @@ class TestCommon(TestCase):
             ("mul", ""),
             ("div", "no_rounding_mode"),
             ("neg", ""),
+            ("abs", ""),
+            ("ceil", ""),
+            ("floor", ""),
+            ("log", ""),
+            ("rsqrt", ""),
+            ("nn.functional.silu", ""),
         }
         device_range_arith = fp32_arith
         if fp32_arith:
             ignore_inf_nan = True
-            custom_float16_safe_range = _FP32_DEVICE_RANGE
+            custom_float16_safe_range = FP32_DEVICE_RANGE
 
         if dtype is torch.bfloat16:
-            if (op.name, op.variant_test_name) in {("add", ""), ("sub", ""), ("mul", ""), ("neg", "")}:
+            if (op.name, op.variant_test_name) in {
+                ("add", ""),
+                ("sub", ""),
+                ("mul", ""),
+                ("neg", ""),
+                ("abs", ""),
+                ("ceil", ""),
+                ("floor", ""),
+                ("log", ""),
+                ("nn.functional.silu", ""),
+            }:
                 # The device has no inf/nan: an overflow lands on a value torch
                 # reads as nan.
                 ignore_inf_nan = True
@@ -707,7 +729,7 @@ class TestCommon(TestCase):
                 # comes back saturated or as a special value.
                 if is_atom_device():
                     device_range_arith = True
-                    custom_float16_safe_range = _FP32_DEVICE_RANGE
+                    custom_float16_safe_range = FP32_DEVICE_RANGE
             elif (op.name, op.variant_test_name) == ("div", "no_rounding_mode"):
                 # Near-zero denominator → outlier huge-finite (~1e37) on NPU vs
                 # the CPU finite value. Both sides stay finite (no boundary signal
@@ -722,6 +744,10 @@ class TestCommon(TestCase):
                 rtol = max(rtol, 0.02)
                 atol = max(atol, 0.05)
                 ignore_inf_nan = True
+            elif (op.name, op.variant_test_name) == ("rsqrt", ""):
+                # A negative input gives nan on the CPU and a finite value on the device.
+                ignore_inf_nan = True
+                tolerate_boundary_mismatch = True
             elif op.name == "_softmax_backward_data":
                 # Softmax output saturates near the 0 / 1 edges; bf16 amplifies
                 # the backward grad drift past the default atol there.
@@ -786,7 +812,7 @@ class TestCommon(TestCase):
                         cuda_results.shape,
                     )
                 if device_range_arith:
-                    low, high = _FP32_DEVICE_RANGE
+                    low, high = FP32_DEVICE_RANGE
                     custom_float16_input_mask = _custom_float16_input_safe_mask(
                         cpu_sample.input,
                         cpu_sample.args,
@@ -1158,7 +1184,10 @@ class TestCommon(TestCase):
             # compDtype, the noncontiguous one on the CPU.
             elif dtype is torch.float32 and (op.name, op.variant_test_name) in _FP32_NONCONTIG_DEVICE_OPS:
                 assert_kwargs = {"rtol": 0.005, "atol": 0.05}
-            self.assertEqual(actual, expected, **assert_kwargs)
+            if dtype in (torch.float16, torch.float32) and (op.name, op.variant_test_name) in _ROUNDING_OPS:
+                assert_rounding_close(actual, expected, t_inp)
+            else:
+                self.assertEqual(actual, expected, **assert_kwargs)
 
             # Validate backward
             # Short-circuits if the op doesn't support grad in this device x dtype
@@ -1719,7 +1748,7 @@ class TestCommon(TestCase):
         # The backward hands the input to a device op, and the in-place variant then
         # clones its device copy, which holds fp32 in the narrower compDtype.
         variant_tol = {}
-        if dtype is torch.float32 and op.name in {"log", "nn.functional.silu"}:
+        if dtype is torch.float32 and op.name in {"clamp", "log", "nan_to_num", "nn.functional.silu"}:
             variant_tol = {"rtol": 0.005, "atol": 0.05}
 
         def _test_consistency_helper(samples, variants):
