@@ -290,6 +290,10 @@ _FP32_NONCONTIG_DEVICE_OPS = {
     ("addmm", "decomposed"),
     ("div", "no_rounding_mode"),
     ("log", ""),
+    ("max", "binary"),
+    ("maximum", ""),
+    ("min", "binary"),
+    ("minimum", ""),
     ("mul", ""),
     ("neg", ""),
     ("nn.functional.linear", ""),
@@ -704,6 +708,10 @@ class TestCommon(TestCase):
             ("log", ""),
             ("rsqrt", ""),
             ("nn.functional.silu", ""),
+            ("maximum", ""),
+            ("minimum", ""),
+            ("max", "binary"),
+            ("min", "binary"),
         }
         device_range_arith = fp32_arith
         if fp32_arith:
