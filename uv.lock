@@ -2,18 +2,28 @@ version = 1
 revision = 3
 requires-python = ">=3.11, <3.15"
 resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version == '3.12.*' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'",
 ]
 supported-markers = [
     "sys_platform == 'linux'",
 ]
 
 [manifest]
-constraints = [{ name = "rebel-compiler", specifier = "==0.12.1.dev1066+gbd599d1e.prod" }]
-build-constraints = [{ name = "rebel-compiler", specifier = "==0.12.1.dev1066+gbd599d1e.prod" }]
+constraints = [
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod", index = "https://pypi.rebellions.in/simple/" },
+]
+build-constraints = [
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", specifier = "==0.12.1.dev1066+gbd599d1e.prod", index = "https://pypi.rebellions.in/simple/" },
+]
 
 [[package]]
 name = "attrs"
@@ -708,7 +718,8 @@ name = "numpy"
 version = "2.4.6"
 source = { registry = "https://pypi.org/simple/" }
 resolution-markers = [
-    "python_full_version < '3.12' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/fed0499ce6a338d2a03ebae59cd15093910c8875328855781952abf6c2fe/numpy-2.4.6.tar.gz", hash = "sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda", size = 20735807, upload-time = "2026-05-18T23:37:14.07Z" }
 wheels = [
@@ -745,9 +756,12 @@ name = "numpy"
 version = "2.5.3"
 source = { registry = "https://pypi.org/simple/" }
 resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version == '3.12.*' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/13/01/11703282db468b85f6f7b8c7f22d058de5970d5c7e60a3a8aaa313c3de36/numpy-2.5.3.tar.gz", hash = "sha256:df2d5874ff183595a4ba404edd04f6bd9b5505c1d7708573f6a6c17489a67563", size = 20791231, upload-time = "2026-09-06T16:27:47.073Z" }
 wheels = [
@@ -987,28 +1001,68 @@ wheels = [
 name = "rebel-compiler"
 version = "0.12.1.dev1066+gbd599d1e.prod"
 source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }
+resolution-markers = [
+    "python_full_version >= '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+]
 dependencies = [
-    { name = "attrs", marker = "sys_platform == 'linux'" },
-    { name = "cloudpickle", marker = "sys_platform == 'linux'" },
-    { name = "cryptography", marker = "sys_platform == 'linux'" },
-    { name = "decorator", marker = "sys_platform == 'linux'" },
-    { name = "ml-dtypes", marker = "sys_platform == 'linux'" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version < '3.12' and sys_platform == 'linux'" },
-    { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version >= '3.12' and sys_platform == 'linux'" },
-    { name = "packaging", marker = "sys_platform == 'linux'" },
-    { name = "prettytable", marker = "sys_platform == 'linux'" },
-    { name = "psutil", marker = "sys_platform == 'linux'" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version < '3.12' and sys_platform == 'linux'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version >= '3.12' and sys_platform == 'linux'" },
-    { name = "tornado", marker = "sys_platform == 'linux'" },
-    { name = "tqdm", marker = "sys_platform == 'linux'" },
-    { name = "typing-extensions", marker = "sys_platform == 'linux'" },
+    { name = "attrs", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "cloudpickle", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "cryptography", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "decorator", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "ml-dtypes", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version < '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version >= '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "packaging", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "prettytable", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "psutil", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version < '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version >= '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "tornado", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "tqdm", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "typing-extensions", marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
 ]
 wheels = [
     { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp311-cp311-manylinux_2_34_x86_64.whl", hash = "md5:a60fdad803d01a8a8ae63e73ff61d6e9" },
     { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp312-cp312-manylinux_2_34_x86_64.whl", hash = "md5:342a38f02061111cc2e97bbd9dc0317b" },
     { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "md5:ed4a13d9440f169ba9d088aeee939e56" },
     { url = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/packages/rebel-compiler/0.12.1.dev1066+gbd599d1e.prod/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp314-cp314-manylinux_2_34_x86_64.whl", hash = "md5:f89acf6cc7b4f0531783f3a309e3b1a5" },
+]
+
+[[package]]
+name = "rebel-compiler"
+version = "0.12.1.dev1066+gbd599d1e.prod"
+source = { registry = "https://pypi.rebellions.in/simple/" }
+resolution-markers = [
+    "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+]
+dependencies = [
+    { name = "attrs", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "cloudpickle", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "cryptography", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "decorator", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "ml-dtypes", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version < '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version >= '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "packaging", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "prettytable", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "psutil", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version < '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version >= '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "tornado", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "tqdm", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+    { name = "typing-extensions", marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
+]
+wheels = [
+    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp311-cp311-manylinux_2_34_aarch64.whl", hash = "sha256:8f7b7ec89342693cfcb9e0136ee7df2de6648387e9b9e04d214c3153fe87003b" },
+    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:24e4a940ffb54e02b3b5255047eabca5bb58bfce92fdc08a35b42542c66c9df7" },
+    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp313-cp313-manylinux_2_34_aarch64.whl", hash = "sha256:6af35cb40f834579591cd5b49eef10d62b02d00b58151faa1fc82c3bd64f6a3e" },
+    { url = "https://pypi.rebellions.in/api/package/rebel-compiler/rebel_compiler-0.12.1.dev1066+gbd599d1e.prod-cp314-cp314-manylinux_2_34_aarch64.whl", hash = "sha256:bccc40f2404696fca048422f9a5fe16a4da304935b4f49624e2048cbfd95f123" },
 ]
 
 [[package]]
@@ -1166,7 +1220,8 @@ name = "scipy"
 version = "1.17.1"
 source = { registry = "https://pypi.org/simple/" }
 resolution-markers = [
-    "python_full_version < '3.12' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.12' and platform_machine != 'aarch64' and sys_platform == 'linux'",
 ]
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version < '3.12' and sys_platform == 'linux'" },
@@ -1204,9 +1259,12 @@ name = "scipy"
 version = "1.18.1"
 source = { registry = "https://pypi.org/simple/" }
 resolution-markers = [
-    "python_full_version >= '3.14' and sys_platform == 'linux'",
-    "python_full_version == '3.13.*' and sys_platform == 'linux'",
-    "python_full_version == '3.12.*' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and platform_machine != 'aarch64' and sys_platform == 'linux'",
 ]
 dependencies = [
     { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple/" }, marker = "python_full_version >= '3.12' and sys_platform == 'linux'" },
@@ -1388,7 +1446,8 @@ dependencies = [
 
 [package.optional-dependencies]
 runtime = [
-    { name = "rebel-compiler", marker = "sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
 ]
 
 [package.dev-dependencies]
@@ -1399,7 +1458,8 @@ build = [
     { name = "ninja", marker = "sys_platform == 'linux'" },
     { name = "packaging", marker = "sys_platform == 'linux'" },
     { name = "pyyaml", marker = "sys_platform == 'linux'" },
-    { name = "rebel-compiler", marker = "sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "setuptools-scm", marker = "sys_platform == 'linux'" },
     { name = "torch", marker = "sys_platform == 'linux'" },
 ]
@@ -1425,7 +1485,8 @@ dev = [
     { name = "pytest", marker = "sys_platform == 'linux'" },
     { name = "pytest-xdist", marker = "sys_platform == 'linux'" },
     { name = "pyyaml", marker = "sys_platform == 'linux'" },
-    { name = "rebel-compiler", marker = "sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://nexus.mgmt.rbln.in/repository/pypi-group-nightly/simple/" }, marker = "platform_machine != 'aarch64' and sys_platform == 'linux'" },
+    { name = "rebel-compiler", version = "0.12.1.dev1066+gbd599d1e.prod", source = { registry = "https://pypi.rebellions.in/simple/" }, marker = "platform_machine == 'aarch64' and sys_platform == 'linux'" },
     { name = "requests", marker = "sys_platform == 'linux'" },
     { name = "rumdl", marker = "sys_platform == 'linux'" },
     { name = "setuptools-scm", marker = "sys_platform == 'linux'" },
@@ -1459,7 +1520,8 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "rebel-compiler", marker = "extra == 'runtime'", specifier = "~=0.12.1.dev1066" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64' and extra == 'runtime'", specifier = "~=0.12.1.dev1066", index = "https://pypi.rebellions.in/simple/" },
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64' and extra == 'runtime'", specifier = "~=0.12.1.dev1066" },
     { name = "torch", specifier = "==2.13.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
 ]
 provides-extras = ["runtime"]
@@ -1472,7 +1534,8 @@ build = [
     { name = "ninja", specifier = ">=1.13.2,<1.14.0" },
     { name = "packaging", specifier = ">=26.3,<26.4" },
     { name = "pyyaml", specifier = ">=6.0.3,<6.1.0" },
-    { name = "rebel-compiler" },
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", index = "https://pypi.rebellions.in/simple/" },
     { name = "setuptools-scm", specifier = ">=10.3.4,<10.4.0" },
     { name = "torch", specifier = "==2.13.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
 ]
@@ -1498,7 +1561,8 @@ dev = [
     { name = "pytest", specifier = ">=9.1.1,<9.2.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0,<3.9.0" },
     { name = "pyyaml", specifier = ">=6.0.3,<6.1.0" },
-    { name = "rebel-compiler" },
+    { name = "rebel-compiler", marker = "platform_machine != 'aarch64'" },
+    { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", index = "https://pypi.rebellions.in/simple/" },
     { name = "requests", specifier = ">=2.34.2,<2.35.0" },
     { name = "rumdl", specifier = ">=0.3.0,<0.4.0" },
     { name = "setuptools-scm", specifier = ">=10.3.4,<10.4.0" },

@@ -89,7 +89,11 @@ from the `rbln-internal` index. When the index lacks that wheel, release checks
 on `main` build and publish it first; on any other branch, the `Debug` wheel
 build fails because it cannot lock an unpublished wheel.
 
-The aarch64 wheel builds soft fail, as they do in the release pipeline.
+As in the release pipeline, an aarch64 wheel builds only for a Python version
+whose pinned `rebel-compiler` build has an aarch64 wheel on the index
+`[tool.uv.sources]` names for aarch64. For every other Python version, the build
+step passes without building, and its log says why. A build that starts and
+fails fails the pipeline.
 
 On `main`, once every other step passes, the promotion steps publish the
 `Release` wheels to the `rbln-nightly` index.

@@ -182,6 +182,15 @@ publish-url = "https://pypi.rebellions.in/"
 
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }
+# `rbln-nightly` lists most `rebel-compiler` builds for x86_64 only; the aarch64
+# wheels of a build reach `rbln-internal`. `unsafe-first-match` takes the pinned
+# build from the first index that lists it, even one without a wheel for this
+# platform, so aarch64 must name `rbln-internal`. x86_64 keeps resolving
+# through the index order, as the release requirement in
+# `docs/THIRD_PARTY_UPDATE.md` expects.
+rebel-compiler = [
+  { index = "rbln-internal", marker = "platform_machine == 'aarch64'" },
+]
 
 [tool.black]
 # `usort` reads its line length from this table.
