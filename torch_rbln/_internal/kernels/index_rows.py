@@ -39,7 +39,7 @@ import torch
 import torch_rbln._C
 from torch_rbln._internal.compile_cache import compile_rbln_cached_entry
 from torch_rbln._internal.env_utils import use_device_group_num_devices
-from torch_rbln._internal.log_utils import rbln_log_debug, rbln_log_warn_once
+from torch_rbln._internal.log_utils import rbln_log_debug
 from torch_rbln._internal.ops_utils import _graph_input_order
 
 
@@ -50,48 +50,48 @@ _GATHER, _PUT, _PUT_ACCUMULATE = 0, 1, 2
 _MAX_PLANS = 16
 
 
-_row_ops_ok: bool | None = None
-
-
-def _row_ops_available() -> bool:
-    """Whether rebel has the ``rbln::batched_*_rows`` ops.
-
-    Checked on first use so that importing torch_rbln does not import the compiler.
-    """
-    global _row_ops_ok
-    if _row_ops_ok is None:
-        import rebel.ops  # noqa: F401, PLC0415
-
-        _row_ops_ok = hasattr(torch.ops.rbln, "batched_scatter_add_rows")
-        if not _row_ops_ok:
-            rbln_log_warn_once("index row kernel off: rebel has no rbln::batched_*_rows ops")
-    return _row_ops_ok
-
-
 # --- Programs -------------------------------------------------------------------
+
+
+def _row_index(data, idx):
+    # The compiler maps gather/scatter with this expanded index (not ``repeat``)
+    # onto its batched row kernels.
+    return idx.long().unsqueeze(-1).expand(-1, -1, data.shape[2])
+
+
+def _gather_rows(data, idx):
+    return torch.gather(data, 1, _row_index(data, idx))
+
+
+def _scatter_rows(data, idx, src):
+    return data.scatter(1, _row_index(data, idx), src)
+
+
+def _scatter_add_rows(data, idx, src):
+    return data.scatter_add(1, _row_index(data, idx), src)
 
 
 def _place(values, perm_j, shape):
     """Rows ``shape`` [B, T, L] holding ``values[perm_j[s]]`` in every lane."""
     n = values.shape[0]
-    rows = torch.ops.rbln.batched_gather_rows(values.view(1, n, 1).expand(1, n, _LANES), perm_j.view(1, -1))
+    rows = _gather_rows(values.view(1, n, 1).expand(1, n, _LANES), perm_j.view(1, -1))
     return rows.view(shape)
 
 
 def _gather_program(x3, idx, eslot, elane):
     b, t = idx.shape
-    rows = torch.ops.rbln.batched_gather_rows(x3, idx).view(1, b * t, _LANES)
-    picked = torch.ops.rbln.batched_gather_rows(rows, eslot.view(1, -1)).view(-1, _LANES)
+    rows = _gather_rows(x3, idx).view(1, b * t, _LANES)
+    picked = _gather_rows(rows, eslot.view(1, -1)).view(-1, _LANES)
     zero = torch.zeros((), dtype=x3.dtype, device=x3.device)
     # keepdim keeps the sum on the device.
     return torch.where(elane, picked, zero).sum(-1, keepdim=True).view(-1)
 
 
 def _put_program(x3, idx, lane, perm, values):
-    rows = torch.ops.rbln.batched_gather_rows(x3, idx)
+    rows = _gather_rows(x3, idx)
     for j in range(lane.shape[0]):
         rows = torch.where(lane[j], _place(values, perm[j], rows.shape), rows)
-    return torch.ops.rbln.batched_scatter_rows(x3, idx, rows)
+    return _scatter_rows(x3, idx, rows)
 
 
 def _put_accumulate_program(x3, idx, lane, perm, values):
@@ -100,7 +100,7 @@ def _put_accumulate_program(x3, idx, lane, perm, values):
     for j in range(lane.shape[0]):
         layer = torch.where(lane[j], _place(values, perm[j], lane[j].shape), zero)
         update = layer if update is None else update + layer
-    return torch.ops.rbln.batched_scatter_add_rows(x3, idx, update)
+    return _scatter_add_rows(x3, idx, update)
 
 
 _PROGRAMS = {_GATHER: _gather_program, _PUT: _put_program, _PUT_ACCUMULATE: _put_accumulate_program}
@@ -292,8 +292,6 @@ def _padded_values(values: torch.Tensor, plan: _Plan) -> torch.Tensor:
 
 
 def _index_rows(kind: int, self: torch.Tensor, rows: torch.Tensor, cols: torch.Tensor, values_or_out) -> bool:
-    if not _row_ops_available():
-        return False
     plan = _plan_for(self, rows, cols)
     if plan is None:
         return False

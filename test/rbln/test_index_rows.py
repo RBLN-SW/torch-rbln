@@ -45,8 +45,6 @@ def _points(k: int, *, b: int = _B, v: int = _V, seed: int = 0) -> tuple[torch.T
 class TestIndexRows(TestCase):
     def _run(self, fn, *, row_kernel: bool = True):
         """Run ``fn``; check that the row kernel ran (or not) and nothing fell back."""
-        if row_kernel and not index_rows._row_ops_available():
-            self.skipTest("rebel has no rbln::batched_*_rows ops")
         torch.rbln.synchronize()
         _C._dispatch_fallback_by_op_reset()
         with mock.patch.object(index_rows, "_run", wraps=index_rows._run) as run:
@@ -169,15 +167,6 @@ class TestIndexRows(TestCase):
         with mock.patch.object(index_rows, "_run", wraps=index_rows._run) as run:
             got.index_put_((rows.to(DEVICE), cols.to(DEVICE)), v.to(DEVICE))
         self.assertFalse(run.called)
-        _eq(got, x.clone().index_put_((rows, cols), v))
-
-    def test_without_rebel_ops_takes_point_path(self, device):  # noqa: ARG002
-        """A rebel without the batched row ops leaves the kernel off."""
-        x, v = _values((_B, _V), torch.float16), _values((10,), torch.float16)
-        rows, cols = _points(10)
-        got = _to_dev(x)
-        with mock.patch.object(index_rows, "_row_ops_ok", new=False):
-            self._run(lambda: got.index_put_((rows.to(DEVICE), cols.to(DEVICE)), v.to(DEVICE)), row_kernel=False)
         _eq(got, x.clone().index_put_((rows, cols), v))
 
 
