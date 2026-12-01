@@ -137,7 +137,8 @@ branches, and their pins are set by hand when those branches are cut.
 For each repository below whose pin is older than the target version, the
 pipeline force-pushes the pin update to the `update-torch-rbln` branch of that
 repository, dropping any change pushed there, and opens or updates its pull
-request against `dev`.
+request against `dev`. A pull request it opens is a draft, assigned to
+`rebel-huijong` and `rebel-minkyu`.
 
 | Repository       | Pin                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------- |

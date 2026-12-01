@@ -82,6 +82,14 @@ def main() -> None:
         help=f"a path in the checkout to propose; repeatable (default: {', '.join(DEFAULT_FILES)})",
     )
     parser.add_argument("--title", help="the commit and pull request title (default: chore: update ...)")
+    parser.add_argument("--draft", action="store_true", help="open the pull request as a draft")
+    parser.add_argument(
+        "--assignee",
+        dest="assignees",
+        action="append",
+        default=[],
+        help="a GitHub login to assign when the pull request is opened; repeatable",
+    )
     args = parser.parse_args()
     for name in ("GH_REPO", "GH_TOKEN"):
         if not os.environ.get(name):
@@ -120,8 +128,13 @@ def main() -> None:
             None,
         )
         if pull is None:
-            pull = repo.create_pull(base=args.base_branch, head=args.head_branch, title=title, body=body)
+            pull = repo.create_pull(
+                base=args.base_branch, head=args.head_branch, title=title, body=body, draft=args.draft
+            )
             print(f"Opened pull request #{pull.number}")
+            if args.assignees:
+                pull.add_to_assignees(*args.assignees)
+                print(f"Assigned {', '.join(args.assignees)}")
         else:
             pull.edit(title=title, body=body)
             print(f"Updated pull request #{pull.number}")

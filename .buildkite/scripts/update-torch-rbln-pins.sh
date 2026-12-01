@@ -14,6 +14,8 @@ set -euo pipefail
 package="torch-rbln"
 head_branch="update-torch-rbln"
 base_branch="dev"
+# Assigned when the pull request is opened, which is as a draft.
+assignees=(rebel-huijong rebel-minkyu)
 
 if [[ $# -ne 1 ]]; then
   echo "update-torch-rbln-pins.sh takes one argument, the repository: $*" >&2
@@ -167,9 +169,12 @@ git \
   diff
 
 echo "--- Proposing ${target}"
-file_options=()
+proposal_options=()
 for file in "${proposed_files[@]}"; do
-  file_options+=(--file "${file}")
+  proposal_options+=(--file "${file}")
+done
+for assignee in "${assignees[@]}"; do
+  proposal_options+=(--assignee "${assignee}")
 done
 .buildkite/scripts/propose_dependency_update.py \
   --package "${package}" \
@@ -177,5 +182,6 @@ done
   --head-branch "${head_branch}" \
   --base-branch "${base_branch}" \
   --repo-dir "${checkout_dir}" \
-  "${file_options[@]}" \
+  "${proposal_options[@]}" \
+  --draft \
   --title "${title_prefix}${target}"
