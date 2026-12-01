@@ -5,8 +5,10 @@
 # Usage:
 #   update-torch-rbln-pins.sh vllm-rbln|rebel-compiler
 #
-# The version is TORCH_RBLN_PIN_VERSION, which must be a release on pypi.org,
-# or the latest release there when it is empty.
+# The version is TORCH_RBLN_PIN_VERSION, which must be an alpha release on
+# pypi.org, or the latest alpha release there when it is empty. Alpha releases
+# come from main and are what the dev branches track; rc and final releases
+# come from release branches, whose pins are set by hand.
 set -euo pipefail
 
 package="torch-rbln"
@@ -49,7 +51,7 @@ esac
 echo "--- Resolving ${package} version"
 # A release of vllm-rbln requires the pinned version from pypi.org, so the pin
 # is always a release there.
-release_options=(--package "${package}")
+release_options=(--package "${package}" --alpha)
 if [[ -n "${TORCH_RBLN_PIN_VERSION:-}" ]]; then
   .buildkite/scripts/check_pin_version.py \
     --version "${TORCH_RBLN_PIN_VERSION}"

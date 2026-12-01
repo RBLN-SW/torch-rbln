@@ -130,6 +130,10 @@ updates its pull request. It runs only on `main`.
 
 ## Post-release pin updates
 
+The pipeline keeps the `dev` branches below on the alpha releases of
+`torch-rbln`, which come from `main`. The rc and final releases come from release
+branches, and their pins are set by hand when those branches are cut.
+
 For each repository below whose pin is older than the target version, the
 pipeline force-pushes the pin update to the `update-torch-rbln` branch of that
 repository, dropping any change pushed there, and opens or updates its pull
@@ -143,11 +147,9 @@ request against `dev`.
 The range of a new patch line admits it from its first development release, such
 as `>=0.12.2.dev0,<0.12.3`.
 
-| Variable                 | Default                        | Description                                                                                       |
-| ------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `TORCH_RBLN_PIN_VERSION` | The latest release on pypi.org | The version to pin to, such as `0.12.1a1` without a leading `v`. It must be a release on pypi.org |
-
-The latest release counts pre-releases but not development releases.
+| Variable                 | Default                              | Description                                                                                              |
+| ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `TORCH_RBLN_PIN_VERSION` | The latest alpha release on pypi.org | The version to pin to, such as `0.12.1a1` without a leading `v`. It must be an alpha release on pypi.org |
 
 ## Nightly `torch` test
 
