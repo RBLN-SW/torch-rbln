@@ -80,7 +80,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_map
 
 from test.filters import custom_instantiate_device_type_tests
-from test.utils import assert_rounding_close, COMP_DTYPE_ULP, FP32_DEVICE_RANGE, measure_cpu_fallbacks
+from test.utils import assert_extrema_grads_close, assert_rounding_close, FP32_DEVICE_RANGE, measure_cpu_fallbacks
 from torch_rbln._internal.device_arch_utils import is_atom_device
 
 
@@ -282,6 +282,8 @@ def assert_equal_where_specials_match(
             raise AssertionError(f"Mismatch at finite/special boundary: {idx}")
 
 
+_BINARY_EXTREMA_OPS = {("max", "binary"), ("maximum", ""), ("min", "binary"), ("minimum", "")}
+
 _FP32_NONCONTIG_DEVICE_OPS = {
     ("_softmax_backward_data", ""),
     ("abs", ""),
@@ -290,10 +292,7 @@ _FP32_NONCONTIG_DEVICE_OPS = {
     ("addmm", "decomposed"),
     ("div", "no_rounding_mode"),
     ("log", ""),
-    ("max", "binary"),
-    ("maximum", ""),
-    ("min", "binary"),
-    ("minimum", ""),
+    *_BINARY_EXTREMA_OPS,
     ("mul", ""),
     ("neg", ""),
     ("nn.functional.linear", ""),
@@ -666,10 +665,7 @@ class TestCommon(TestCase):
             ("add", ""),
             ("sub", ""),
             ("mul", ""),
-            ("maximum", ""),
-            ("minimum", ""),
-            ("max", "binary"),
-            ("min", "binary"),
+            *_BINARY_EXTREMA_OPS,
         }:
             rtol = max(rtol, 0.005)
             atol = max(atol, 0.05)
@@ -708,10 +704,7 @@ class TestCommon(TestCase):
             ("log", ""),
             ("rsqrt", ""),
             ("nn.functional.silu", ""),
-            ("maximum", ""),
-            ("minimum", ""),
-            ("max", "binary"),
-            ("min", "binary"),
+            *_BINARY_EXTREMA_OPS,
         }
         device_range_arith = fp32_arith
         if fp32_arith:
@@ -729,10 +722,7 @@ class TestCommon(TestCase):
                 ("floor", ""),
                 ("log", ""),
                 ("nn.functional.silu", ""),
-                ("maximum", ""),
-                ("minimum", ""),
-                ("max", "binary"),
-                ("min", "binary"),
+                *_BINARY_EXTREMA_OPS,
             }:
                 # The device has no inf/nan: an overflow lands on a value torch
                 # reads as nan.
@@ -1168,10 +1158,7 @@ class TestCommon(TestCase):
                 ("add", ""),
                 ("div", "no_rounding_mode"),
                 ("log", ""),
-                ("max", "binary"),
-                ("maximum", ""),
-                ("min", "binary"),
-                ("minimum", ""),
+                *_BINARY_EXTREMA_OPS,
                 ("mul", ""),
                 ("neg", ""),
                 ("nn.functional.silu", ""),
@@ -2243,6 +2230,8 @@ class TestCompositeCompliance(TestCase):
         rtol = 0.03
         ops_allow_nan_zero_equivalence = False
 
+        check_extrema_grads = dtype is torch.float32 and (op.name, op.variant_test_name) in _BINARY_EXTREMA_OPS
+
         # For ops like min/max, the gradient is computed by comparing the result against the input.
         # However, when the result is cast to custom_float16, it may lose precision and no longer exactly match
         # the input value. In such cases:
@@ -2250,7 +2239,7 @@ class TestCompositeCompliance(TestCase):
         # - CCT may successfully produce a one-hot encoded gradient, but the device backend returns all zeros.
         # These mismatches are known issues caused by limited precision and casting behavior.
         # For now, we treat these cases as acceptable and bypass strict equality checking.
-        if op.name == "min" or op.name == "max" or op.name == "mean":
+        if op.name in {"min", "max", "mean"} and not check_extrema_grads:
             ops_allow_nan_zero_equivalence = True
             atol = 1.0
             rtol = 1.0
@@ -2288,29 +2277,25 @@ class TestCompositeCompliance(TestCase):
                     # nan vs zero equivalence
                     if (all_nan(a) and all_zero(b)) or (all_nan(b) and all_zero(a)):
                         return
-                if near_tie_inputs is not None:
-                    actual, expected = args
-                    a, b = near_tie_inputs
-                    near_tie = ((a - b).abs() <= torch.maximum(a.abs(), b.abs()) * COMP_DTYPE_ULP).float()
-                    for act, exp, x in zip(actual, expected, near_tie_inputs):
-                        slack = near_tie.sum_to_size(x.shape)
-                        diff = (act.cpu() - exp.cpu()).abs()
-                        self.assertTrue((diff <= slack + atol + rtol * exp.cpu().abs()).all(), f"{act} vs {exp}")
-                    return None
                 return self.assertEqual(*args, **kwargs, atol=atol, rtol=rtol)
 
-            # fp32 inputs within one compDtype ulp of each other can route the gradient to
-            # either side once the device holds them rounded.
-            near_tie_inputs = None
-            if dtype is torch.float32 and op.name in {"maximum", "minimum"}:
-                near_tie_inputs = [t.detach().cpu() for t in args[:2]]
+            compare_grads = backward_custom_assert_equal
+            if check_extrema_grads:
+                compare_grads = partial(
+                    assert_extrema_grads_close,
+                    a=args[0].detach().cpu(),
+                    b=args[1].detach().cpu(),
+                    is_max=op.name in {"max", "maximum"},
+                    atol=atol,
+                    rtol=rtol,
+                )
             composite_compliance.check_backward_formula(
                 op.get_op(),
                 args,
                 kwargs,
                 sample.output_process_fn_grad,
                 op.gradcheck_wrapper,
-                backward_custom_assert_equal,
+                compare_grads,
             )
 
     @unittest.skipIf(IS_FBCODE or IS_SANDCASTLE, "__torch_dispatch__ does not work in fbcode")
