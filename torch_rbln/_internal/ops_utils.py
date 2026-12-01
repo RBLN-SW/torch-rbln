@@ -340,7 +340,9 @@ def handle_empty_where(args):
     return ret, ret.shape
 
 
-def validate_masked_fill_operands(mask, value):
+def validate_masked_fill_operands(input, mask, value):
+    """Raise the CPU kernel's errors and return the broadcast shape."""
+    shape = torch._C._infer_size(mask.size(), input.size())
     if isinstance(value, torch.Tensor) and value.dim() != 0:
         msg = (
             f"masked_fill_ only supports a 0-dimensional value tensor, but got tensor with {value.dim()} dimension(s)."
@@ -349,24 +351,22 @@ def validate_masked_fill_operands(mask, value):
     if mask.dtype != torch.bool:
         msg = f"masked_fill_ only supports boolean masks, but got mask with dtype {mask.dtype}"
         raise RuntimeError(msg)
+    return shape
 
 
-def expand_masked_fill_self(args):
+def expand_masked_fill_self(args, shape):
     # Upstream's functional masked_fill expands ``self`` to the broadcast shape before
     # the fill. A ``self`` with a size-1 last dim fails the alignment check otherwise.
     # TODO: remove once masked_fill is in ``OpCategories.ALIGN_EXEMPT_OPS``.
     input, mask, value = args
-    shape = torch._C._infer_size(mask.size(), input.size())
     if input.shape == shape:
         return args
     return input.expand(shape).contiguous(), mask, value
 
 
-def handle_empty_masked_fill(args, out=None):
+def handle_empty_masked_fill(args, shape, out=None):
     # An empty input to a compiled program can cause std::bad_alloc at runtime creation.
-    input, mask, _ = args
-    shape = torch._C._infer_size(mask.size(), input.size())
-    ret = out if out is not None else input.new_empty(shape)
+    ret = out if out is not None else args[0].new_empty(shape)
     return ret, ret.shape
 
 

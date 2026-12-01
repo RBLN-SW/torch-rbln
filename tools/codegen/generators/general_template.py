@@ -63,10 +63,10 @@ class GeneralTemplates:
 
         @staticmethod
         def masked_fill() -> str:
-            return """    validate_masked_fill_operands(args[1], args[2])
+            return """    shape = validate_masked_fill_operands(*args)
     if args[0].numel() == 0 or args[1].numel() == 0:
-        return handle_empty_masked_fill(args, kwargs.get('out', None))
-    args = expand_masked_fill_self(args)
+        return handle_empty_masked_fill(args, shape, kwargs.get('out', None))
+    args = expand_masked_fill_self(args, shape)
 """
 
         @staticmethod
