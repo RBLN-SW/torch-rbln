@@ -106,6 +106,7 @@ _EXEMPT_EXPRS = [
     ("linear", "torch.nn.functional.linear(a, w, bias)"),
     ("neg", "torch.neg(a)"),
     ("where", "torch.where(m, a, b)"),
+    ("masked_fill", "a.masked_fill(m, -1.0)"),
     ("abs", "torch.abs(a)"),
     ("ceil", "torch.ceil(a)"),
     ("floor", "torch.floor(a)"),
