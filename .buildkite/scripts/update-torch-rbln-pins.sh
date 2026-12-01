@@ -42,7 +42,7 @@ case "${target_repo}" in
     # TORCH_RBLN: "0.12.1a1"
     pin_pattern='^(  TORCH_RBLN: ")([^"]+)(")$'
     proposed_files=("${pin_file}")
-    title_prefix="update(ci): update TORCH_RBLN version to "
+    title_prefix="update: update TORCH_RBLN version to "
     ;;
   *)
     echo "Unknown repository: ${target_repo}" >&2
