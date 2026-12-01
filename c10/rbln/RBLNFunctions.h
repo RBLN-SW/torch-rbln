@@ -348,7 +348,7 @@ C10_RBLN_API void mark_zeros(const void* rbln_data);
 C10_RBLN_API void free(void* data);
 
 /**
- * @brief Cross-process handle of an exportable RBLN allocation.
+ * @brief Cross-process handle of an exported RBLN allocation.
  *
  * `payload` is opaque to the caller (it carries the physical layout). `fds[i]`
  * is a dma-buf of one physical area; the caller owns them.
@@ -360,11 +360,12 @@ struct DeviceMemoryExport {
 };
 
 /**
- * @brief Exports the allocation backing `rbln_data`, which must come from
- * malloc_exportable().
+ * @brief Exports the allocation backing `rbln_data`.
  *
- * The layout is pinned from then on. The exporter must keep the tensor alive
- * while any importer uses it.
+ * Memory from malloc_exportable() exports on any driver; other memory needs
+ * RBLN driver 4.1 or later and must not share its cached device segment with
+ * another live tensor. The layout is pinned from then on. The exporter must
+ * keep the tensor alive while any importer uses it.
  */
 C10_RBLN_API DeviceMemoryExport export_device_memory(const void* rbln_data);
 
