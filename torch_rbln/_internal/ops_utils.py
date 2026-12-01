@@ -1933,7 +1933,7 @@ def compile_and_run_view_aware(
             external_result = result_tensor
     if result_tensor is None:
         result_tensor = external_result
-    if not has_views and not moved_cpu_scalars:
+    if not has_views and not moved_cpu_scalars and not entry.evicted:
         # install_pending empties the list it is given; the entry keeps its own. An
         # unaligned call got here only because `align` is disabled: mark its entry,
         # so the C++ hit path skips it once the alignment fallback is on again.

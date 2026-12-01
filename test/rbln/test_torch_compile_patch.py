@@ -1142,6 +1142,24 @@ class TestTorchCompileMonkeyPatch(TestCase):
             mock_clear.assert_called_once()
 
     @pytest.mark.npu(count=1)
+    def test_recompile_limit_retry_does_not_install_into_warm_cache(self):
+        """A recompile-limit retry runs an evicted entry, which must not install
+        into the warm cache.
+        """
+        with torch._dynamo.config.patch(accumulated_recompile_limit=1):
+            for n in (64, 128):  # the second shape hits the limit and retries
+                torch.neg(torch.ones(n, dtype=torch.float16).to("rbln"))
+                torch.rbln.synchronize()
+        self.assertEqual(warm_cache.size(), 0)
+
+        # The next call compiles afresh, so its install is flushed by a reset.
+        torch.neg(torch.ones(128, dtype=torch.float16).to("rbln"))
+        torch.rbln.synchronize()
+        self.assertEqual(warm_cache.size(), 1)
+        torch.compiler.reset()
+        self.assertEqual(warm_cache.size(), 0)
+
+    @pytest.mark.npu(count=1)
     @patch("torch_rbln._internal.torch_compile_patch_helpers.auto_determine_num_devices_if_needed")
     def test_patch_torch_compile_wrapper_integration(self, mock_auto_determine):
         """Test CompiledFunctionWrapper integration with torch.compile."""
