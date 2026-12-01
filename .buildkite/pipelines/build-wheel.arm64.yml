@@ -26,7 +26,8 @@ steps:
     command: |
       .buildkite/scripts/package/build-wheel.sh \
         --build-type ${TORCH_RBLN_BUILD_TYPE?} \
-        --artifact-dir ${TORCH_RBLN_ARTIFACT_DIR?}
+        --artifact-dir ${TORCH_RBLN_ARTIFACT_DIR?} \
+        --skip-without-rebel-compiler
     agents:
       queue: ${TORCH_RBLN_QUEUE_ARM64?}
       arch: arm64
@@ -53,7 +54,4 @@ steps:
           chown: true
           chown-image: *build-image
           mount-buildkite-agent: true
-    # The aarch64 wheels are optional: when this step fails, its wheel is
-    # neither published nor promoted.
-    soft_fail: true
     timeout_in_minutes: 30

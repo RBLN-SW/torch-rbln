@@ -12,6 +12,9 @@ The shim short-circuits to the CPU fallback path on these conditions
      deploy mode is off, and ``nan_inf`` / ``all`` fallback checks are not disabled.
      The C++ scan runs before warm-cache lookup; the Python path uses the same gates.
 
+``TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK`` turns these off by case (``dtype``,
+``scalar``, ``nan_inf`` or ``all``), as it does the Python checks.
+
 Two important non-trivial properties:
 
   * Wrapped Python scalars (0-dim tensors with `is_wrapped_number=True`)
@@ -232,6 +235,43 @@ class TestBoolOperandCompilation(TestCase):
             f"{op} with a rank-0 value used dispatch CPU fallback",
         )
 
+    @parametrize("shapes", [((0, 1), (0, 3)), ((1, 64), (0, 64)), ((0, 2), (0, 3))])
+    @parametrize("tensor_value", [False, True])
+    def test_functional_masked_fill_empty_broadcast(self, device, shapes, tensor_value):
+        x = torch.empty(shapes[0], device=device, dtype=torch.float16)
+        mask = torch.empty(shapes[1], device=device, dtype=torch.bool)
+        value = x.new_tensor(2.0) if tensor_value else 2.0
+        if shapes == ((0, 2), (0, 3)):
+            with self.assertRaisesRegex(RuntimeError, "must match"):
+                x.masked_fill(mask, value)
+        else:
+            result = x.masked_fill(mask, value)
+            self.assertEqual(result.shape, torch.broadcast_shapes(*shapes))
+            self.assertEqual(result.dtype, x.dtype)
+
+    @parametrize("shape", [(64,), (0, 64)])
+    def test_functional_masked_fill_rejects_non_scalar_value(self, device, shape):
+        x = torch.empty(shape, device=device, dtype=torch.float16)
+        mask = torch.ones((), device=device, dtype=torch.bool)
+        with self.assertRaisesRegex(RuntimeError, "only supports a 0-dimensional value tensor"):
+            x.masked_fill(mask, x.new_ones((2, 64)))
+
+    @parametrize("self_shape", [(4, 1), (1, 1)])
+    def test_functional_masked_fill_broadcast_self_compiles(self, device, self_shape):
+        # A size-1 last dim of self is broadcast to the mask, not sent to the
+        # alignment fallback.
+        x_cpu = torch.arange(math.prod(self_shape), dtype=torch.float16).reshape(self_shape)
+        mask_cpu = torch.arange(256).reshape(4, 64) % 2 == 0
+        x, mask = x_cpu.to(device), mask_cpu.to(device)
+        compiled = len(_compiled_op_cache)
+        result = x.masked_fill(mask, -7.0)
+        self.assertEqual(result.cpu(), x_cpu.masked_fill(mask_cpu, -7.0))
+        self.assertGreater(len(_compiled_op_cache), compiled, "masked_fill with a broadcast self did not compile")
+        self.assertFalse(
+            any(name.startswith("aten::masked_fill") for name, count in _C._dispatch_fallback_by_op() if count),
+            "masked_fill with a broadcast self used dispatch CPU fallback",
+        )
+
     @parametrize("self_shape,mask_shape", [((1, 64), (4, 64)), ((0, 64), (4, 64)), ((4, 64), (3,))])
     def test_masked_fill_inplace_shape_errors_match_cpu(self, device, self_shape, mask_shape):
         # Binding self as the compiled output must not change the error for a
@@ -242,6 +282,15 @@ class TestBoolOperandCompilation(TestCase):
         with self.assertRaises(RuntimeError) as dev_err:
             torch.zeros(self_shape, dtype=torch.float16, device=device).masked_fill_(mask_cpu.to(device), 5.0)
         self.assertEqual(str(dev_err.exception), str(cpu_err.exception))
+
+
+@pytest.mark.npu(count=2)
+def test_functional_masked_fill_empty_result_device():
+    with torch.rbln.device(0):
+        x = torch.empty((0, 64), device="rbln:1", dtype=torch.float16)
+        mask = torch.empty_like(x, dtype=torch.bool)
+        result = x.masked_fill(mask, 1.0)
+        assert result.device == x.device, f"expected {x.device}, got {result.device}"
 
 
 @pytest.mark.npu(count=1)
@@ -423,7 +472,7 @@ class TestDispatchShimAllScalarFallback(TestCase):
 
 @pytest.mark.npu(count=1)
 class TestDispatchShimDtypeMismatch(TestCase):
-    """Non-fp16 input falls through to the Python wrapper / CPU fallback."""
+    """Unsupported or mixed input dtypes preserve CPU semantics."""
 
     def test_int32_add_runs_correctly(self) -> None:
         # fp16-only ops must still produce correct results when the input
@@ -432,6 +481,82 @@ class TestDispatchShimDtypeMismatch(TestCase):
         y = x + 3
         self.assertEqual(y.device.type, "rbln")
         self.assertEqual(y.to("cpu"), torch.arange(8, dtype=torch.int32) + 3)
+
+    @parametrize(
+        "op,left_dtype,right_dtype",
+        [
+            (torch.sub, torch.float32, torch.bfloat16),
+            (torch.Tensor.sub_, torch.bfloat16, torch.float32),
+            (torch.where, torch.bfloat16, torch.float32),
+        ],
+    )
+    def test_mixed_supported_dtypes_use_native_fallback(self, op, left_dtype, right_dtype) -> None:
+        x_cpu = torch.arange(64, dtype=left_dtype)
+        y_cpu = torch.full((64,), 1.25, dtype=right_dtype)
+        x, y = x_cpu.to("rbln"), y_cpu.to("rbln")
+        args_cpu, args = (x_cpu, y_cpu), (x, y)
+        op_name = "aten::sub.out"
+        if op is torch.where:
+            mask_cpu = torch.arange(64) % 2 == 0
+            args_cpu = (mask_cpu, *args_cpu)
+            args = (mask_cpu.to("rbln"), *args)
+            op_name = "aten::where.self"
+        expected = op(*args_cpu)
+        ptr = x.data_ptr()
+        _C._dispatch_fallback_by_op_reset()
+        before = _dispatch_counts()
+        result = op(*args)
+        after = _dispatch_counts()
+        self.assertEqual(result.cpu(), expected)
+        self.assertEqual(after[1] - before[1], 1, "mixed dtypes did not use native CPU fallback")
+        self.assertEqual(after[3], before[3], "mixed dtypes entered the Python shim")
+        self.assertIn((op_name, "dtype", 1), _C._dispatch_fallback_by_op_reason())
+        if op is torch.Tensor.sub_:
+            self.assertIs(result, x)
+            self.assertEqual(x.data_ptr(), ptr)
+
+    @parametrize("cpu_self", [False, True], name_fn=lambda cpu_self: "cpu_self" if cpu_self else "rbln_self")
+    def test_mixed_where_with_a_cpu_scalar_cond_returns_on_rbln(self, cpu_self) -> None:
+        cond = torch.ones((), dtype=torch.bool)
+        x_cpu = torch.tensor(2.5, dtype=torch.bfloat16) if cpu_self else torch.arange(64, dtype=torch.bfloat16)
+        y_cpu = torch.full((64,), 1.25, dtype=torch.float32)
+        x = x_cpu if cpu_self else x_cpu.to("rbln")
+        y = y_cpu.to("rbln")
+        _C._dispatch_fallback_by_op_reset()
+        before = _dispatch_counts()
+        result = torch.where(cond, x, y)
+        self.assertEqual(_dispatch_counts()[1] - before[1], 1, "mixed dtypes did not use native CPU fallback")
+        self.assertIn(("aten::where.self", "dtype", 1), _C._dispatch_fallback_by_op_reason())
+        self.assertEqual(result.device, y.device)
+        self.assertEqual(result.cpu(), torch.where(cond, x_cpu, y_cpu))
+
+    def test_mixed_empty_inputs_keep_the_no_fallback_path(self) -> None:
+        x = torch.empty((0, 64), dtype=torch.bfloat16, device="rbln")
+        y = torch.empty((0, 64), dtype=torch.float32, device="rbln")
+        _C._dispatch_fallback_by_op_reset()
+        before = _dispatch_counts()
+        self.assertIs(x.sub_(y), x)
+        self.assertEqual(x.shape, (0, 64))
+        self.assertEqual(x.dtype, torch.bfloat16)
+        self.assertEqual(_dispatch_counts()[1], before[1])
+        self.assertEqual(_C._dispatch_fallback_by_op_reason(), [])
+
+    @parametrize("offset_operand", [0, 1])
+    def test_mixed_contiguous_offset_keeps_python_fallback(self, offset_operand) -> None:
+        inputs_cpu = [torch.arange(128, dtype=torch.bfloat16), torch.full((128,), 1.25, dtype=torch.float32)]
+        inputs = [t.to("rbln") for t in inputs_cpu]
+        inputs_cpu[offset_operand] = inputs_cpu[offset_operand][64:]
+        inputs[offset_operand] = inputs[offset_operand][64:]
+        inputs_cpu[1 - offset_operand] = inputs_cpu[1 - offset_operand][:64]
+        inputs[1 - offset_operand] = inputs[1 - offset_operand][:64]
+        _C._dispatch_fallback_by_op_reset()
+        before = _dispatch_counts()
+        result = inputs[0].sub_(inputs[1])
+        after = _dispatch_counts()
+        self.assertEqual(result.cpu(), inputs_cpu[0].sub_(inputs_cpu[1]))
+        self.assertEqual(after[1], before[1], "offset input entered native CPU fallback")
+        self.assertEqual(after[3] - before[3], 1)
+        self.assertIn(("aten::sub.out", "dtype", 1), _C._dispatch_fallback_by_op_reason())
 
 
 @pytest.mark.npu(count=1)
@@ -634,6 +759,31 @@ class TestDispatchShimGateLiveRead(TestCase):
             self._assert_gate_read_live("TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK", "nan_inf")
 
 
+@pytest.mark.npu(count=1)
+class TestDispatchShimDisabledCases(TestCase):
+    """A case ``TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK`` names skips its C++ check."""
+
+    @parametrize(
+        "case,lhs_dtype,rhs_dtype,shape",
+        [
+            ("dtype", torch.int32, torch.int32, (64,)),  # outside the dispatch catalog
+            # mixed supported dtypes; the promoted dtype first, or the out_dtype check
+            # (which has no switch) decides first
+            ("dtype", torch.float32, torch.bfloat16, (64,)),
+            ("scalar", torch.float16, torch.float16, ()),  # all 0-dim
+        ],
+    )
+    def test_disabled_case_skips_native_fallback(self, case, lhs_dtype, rhs_dtype, shape) -> None:
+        x = torch.ones(shape, dtype=lhs_dtype, device="rbln")
+        y = torch.ones(shape, dtype=rhs_dtype, device="rbln")
+        _C._dispatch_fallback_by_op_reset()
+        before = _dispatch_counts()
+        with mock.patch.dict(os.environ, {"TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK": case}):
+            torch.add(x, y)
+        self.assertEqual(_dispatch_counts()[1], before[1], f"disabled {case} check still used native CPU fallback")
+        self.assertNotIn(case, [reason for _, reason, _ in _C._dispatch_fallback_by_op_reason()])
+
+
 instantiate_device_type_tests(TestDispatchShimWrappedScalar, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestDispatchShimLastDimOneBroadcast, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestBoolOperandCompilation, globals(), only_for="privateuse1")
@@ -641,6 +791,7 @@ instantiate_device_type_tests(TestDispatchShimAllScalarFallback, globals(), only
 instantiate_device_type_tests(TestDispatchShimDtypeMismatch, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestDispatchShimNanInfFallback, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestDispatchShimGateLiveRead, globals(), only_for="privateuse1")
+instantiate_device_type_tests(TestDispatchShimDisabledCases, globals(), only_for="privateuse1")
 
 
 if __name__ == "__main__":
