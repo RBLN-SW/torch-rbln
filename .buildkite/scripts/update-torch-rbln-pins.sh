@@ -113,24 +113,22 @@ else
   )"
 fi
 echo "Current pin: ${current}"
-if [[ "${target}" == "${current}" ]]; then
-  echo "Already pinned to ${target}; nothing to do"
-  exit 0
-fi
 is_later="$(
   .buildkite/scripts/compare_versions.py \
     --candidate "${target}" \
     --baseline "${current}"
 )"
 if [[ "${is_later}" != "true" ]]; then
-  echo "${target} is not newer than the current pin ${current}; nothing to do"
+  echo "The current pin ${current} is not older than ${target}; nothing to do"
   exit 0
 fi
 
 echo "--- Pinning ${package} to ${target}"
-pin="${target}"
-if [[ "${target_repo}" == "vllm-rbln" ]]; then
-  pin=""
+# The text that replaces the pin in pin_file, or nothing to leave it as it is.
+pin=""
+if [[ "${target_repo}" == "rebel-compiler" ]]; then
+  pin="${target}"
+else
   admitted="$(
     .buildkite/scripts/project_pin.py \
       --project "${checkout_dir}" \
@@ -157,16 +155,17 @@ fi
 if [[ "${target_repo}" == "vllm-rbln" ]]; then
   # Only torch-rbln and what its new version needs may move. The range also
   # admits the development builds on the nightly index, so name the version.
-  # The project may require a later uv than the image has, so lock with the
-  # uv its required-version admits. uvx runs here, outside the checkout, so
-  # that requirement does not stop the uv that starts it.
+  #
+  # vllm-rbln may require a later uv than the image has, so the lock runs with
+  # a uv its required-version admits. The uv that starts it runs here, outside
+  # the checkout, where that requirement does not apply.
   uv_requirement="$(
     .buildkite/scripts/project_pin.py \
       --project "${checkout_dir}" \
       --package "${package}" \
       uv-requirement
   )"
-  uvx \
+  uv tool run \
     --from "${uv_requirement}" \
     uv \
       --directory "${checkout_dir}" \

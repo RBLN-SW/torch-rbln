@@ -146,9 +146,9 @@ request against `dev`. A pull request it opens is a draft, assigned to
 | `rebel-compiler` | `TORCH_RBLN` in `.buildkite/pr.yml`, which also picks the tag its test suite comes from |
 
 The range of a new patch line admits it from its first development release, such
-as `>=0.12.2.dev0,<0.12.3`.
-`uv.lock` is locked with a uv that the `required-version` of `vllm-rbln` admits,
-which may be later than the one in the image.
+as `>=0.12.2.dev0,<0.12.3`. `uv.lock` is locked with a uv that the
+`required-version` of `vllm-rbln` admits, which may be later than the one in the
+image. A step that opens or updates a pull request logs a link to it.
 
 | Variable                 | Default                              | Description                                                                                              |
 | ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
