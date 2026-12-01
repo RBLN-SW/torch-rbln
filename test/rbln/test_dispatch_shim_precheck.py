@@ -256,6 +256,22 @@ class TestBoolOperandCompilation(TestCase):
         with self.assertRaisesRegex(RuntimeError, "only supports a 0-dimensional value tensor"):
             x.masked_fill(mask, x.new_ones((2, 64)))
 
+    @parametrize("self_shape", [(4, 1), (1, 1)])
+    def test_functional_masked_fill_broadcast_self_compiles(self, device, self_shape):
+        # A size-1 last dim of self is broadcast to the mask, not sent to the
+        # alignment fallback.
+        x_cpu = torch.arange(math.prod(self_shape), dtype=torch.float16).reshape(self_shape)
+        mask_cpu = torch.arange(256).reshape(4, 64) % 2 == 0
+        x, mask = x_cpu.to(device), mask_cpu.to(device)
+        compiled = len(_compiled_op_cache)
+        result = x.masked_fill(mask, -7.0)
+        self.assertEqual(result.cpu(), x_cpu.masked_fill(mask_cpu, -7.0))
+        self.assertGreater(len(_compiled_op_cache), compiled, "masked_fill with a broadcast self did not compile")
+        self.assertFalse(
+            any(name.startswith("aten::masked_fill") for name, count in _C._dispatch_fallback_by_op() if count),
+            "masked_fill with a broadcast self used dispatch CPU fallback",
+        )
+
     @parametrize("self_shape,mask_shape", [((1, 64), (4, 64)), ((0, 64), (4, 64)), ((4, 64), (3,))])
     def test_masked_fill_inplace_shape_errors_match_cpu(self, device, self_shape, mask_shape):
         # Binding self as the compiled output must not change the error for a

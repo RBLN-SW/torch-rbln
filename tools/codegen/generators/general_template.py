@@ -66,6 +66,7 @@ class GeneralTemplates:
             return """    validate_masked_fill_operands(args[1], args[2])
     if args[0].numel() == 0 or args[1].numel() == 0:
         return handle_empty_masked_fill(args, kwargs.get('out', None))
+    args = expand_masked_fill_self(args)
 """
 
         @staticmethod

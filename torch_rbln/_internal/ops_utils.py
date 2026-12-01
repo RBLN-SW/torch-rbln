@@ -351,6 +351,17 @@ def validate_masked_fill_operands(mask, value):
         raise RuntimeError(msg)
 
 
+def expand_masked_fill_self(args):
+    # Upstream's functional masked_fill expands ``self`` to the broadcast shape before
+    # the fill. A ``self`` with a size-1 last dim fails the alignment check otherwise.
+    # TODO: remove once masked_fill is in ``OpCategories.ALIGN_EXEMPT_OPS``.
+    input, mask, value = args
+    shape = torch._C._infer_size(mask.size(), input.size())
+    if input.shape == shape:
+        return args
+    return input.expand(shape).contiguous(), mask, value
+
+
 def handle_empty_masked_fill(args, out=None):
     # An empty input to a compiled program can cause std::bad_alloc at runtime creation.
     input, mask, _ = args
