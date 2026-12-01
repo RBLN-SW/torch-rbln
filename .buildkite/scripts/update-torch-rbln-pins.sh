@@ -172,13 +172,20 @@ if [[ "${target_repo}" == "vllm-rbln" ]]; then
       lock \
       --upgrade-package "${package}==${target}"
 fi
-# Buildkite takes a line that starts with --- or +++ as a log group header, as
-# the file headers of a diff do; in color, each line starts with an escape.
+# The log takes a line that starts with --- or +++ as a group header, even
+# after a color escape, so the diff leaves out its ---/+++ file headers. The
+# "diff --git" line before them still names the file.
 git \
   -C "${checkout_dir}" \
   --no-pager \
   diff \
-  --color=always
+  --color=always \
+  | awk '
+    { plain = $0; gsub(/\033\[[0-9;]*m/, "", plain) }
+    plain ~ /^diff --git / { header = 1 }
+    plain ~ /^@@ / { header = 0 }
+    !(header && plain ~ /^(---|\+\+\+) /)
+  '
 
 echo "--- Proposing ${target}"
 proposal_options=()
