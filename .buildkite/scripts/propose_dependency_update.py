@@ -131,13 +131,13 @@ def main() -> None:
             pull = repo.create_pull(
                 base=args.base_branch, head=args.head_branch, title=title, body=body, draft=args.draft
             )
-            print(f"Opened pull request #{pull.number}")
+            print(f"Opened pull request #{pull.number}: {pull.html_url}")
             if args.assignees:
                 pull.add_to_assignees(*args.assignees)
                 print(f"Assigned {', '.join(args.assignees)}")
         else:
             pull.edit(title=title, body=body)
-            print(f"Updated pull request #{pull.number}")
+            print(f"Updated pull request #{pull.number}: {pull.html_url}")
     except GITHUB_ERRORS as error:
         msg = f"Could not open or update the pull request from {args.head_branch}: {error}"
         raise SystemExit(msg) from None
