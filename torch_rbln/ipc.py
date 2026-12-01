@@ -71,7 +71,7 @@ def empty_exportable(
     dtype: torch.dtype = torch.float32,
     device: int | str | torch.device | None = None,
 ) -> torch.Tensor:
-    """Allocate an uninitialized RBLN tensor that :func:`export_tensor` can always export.
+    """Allocate an uninitialized RBLN tensor that :func:`export_tensor` always exports.
 
     Use it on RBLN drivers before 4.1, which export no other tensor, or for a small
     tensor that would otherwise share its cached device memory with other tensors.

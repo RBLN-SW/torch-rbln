@@ -62,8 +62,8 @@ def _two_chiplet_layout(n: int) -> str:
                     {"node_id": 0, "chiplet_id": 1, "size": half * 4},
                 ],
                 "tensor_transform": {
-                    "user_tensor_meta": {"dtype": 7, "shape": [n]},
-                    "physical_tensor_meta": {"dtype": 7, "shape": [n]},
+                    "user_tensor_meta": {"dtype": "float32", "shape": [n]},
+                    "physical_tensor_meta": {"dtype": "float32", "shape": [n]},
                     "op_replay": [
                         {
                             "src_elem_count": n,
