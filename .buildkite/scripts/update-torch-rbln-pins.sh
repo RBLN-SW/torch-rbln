@@ -157,16 +157,29 @@ fi
 if [[ "${target_repo}" == "vllm-rbln" ]]; then
   # Only torch-rbln and what its new version needs may move. The range also
   # admits the development builds on the nightly index, so name the version.
-  (
-    cd "${checkout_dir}"
-    uv lock \
+  # The project may require a later uv than the image has, so lock with the
+  # uv its required-version admits. uvx runs here, outside the checkout, so
+  # that requirement does not stop the uv that starts it.
+  uv_requirement="$(
+    .buildkite/scripts/project_pin.py \
+      --project "${checkout_dir}" \
+      --package "${package}" \
+      uv-requirement
+  )"
+  uvx \
+    --from "${uv_requirement}" \
+    uv \
+      --directory "${checkout_dir}" \
+      lock \
       --upgrade-package "${package}==${target}"
-  )
 fi
+# Buildkite takes a line that starts with --- or +++ as a log group header, as
+# the file headers of a diff do; in color, each line starts with an escape.
 git \
   -C "${checkout_dir}" \
   --no-pager \
-  diff
+  diff \
+  --color=always
 
 echo "--- Proposing ${target}"
 proposal_options=()

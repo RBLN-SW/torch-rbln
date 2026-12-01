@@ -147,6 +147,8 @@ request against `dev`. A pull request it opens is a draft, assigned to
 
 The range of a new patch line admits it from its first development release, such
 as `>=0.12.2.dev0,<0.12.3`.
+`uv.lock` is locked with a uv that the `required-version` of `vllm-rbln` admits,
+which may be later than the one in the image.
 
 | Variable                 | Default                              | Description                                                                                              |
 | ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
