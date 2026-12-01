@@ -347,7 +347,7 @@ def validate_masked_fill_operands(mask, value):
         )
         raise RuntimeError(msg)
     if mask.dtype != torch.bool:
-        msg = f"masked_fill only supports boolean masks, but got dtype {mask.dtype}"
+        msg = f"masked_fill_ only supports boolean masks, but got mask with dtype {mask.dtype}"
         raise RuntimeError(msg)
 
 
