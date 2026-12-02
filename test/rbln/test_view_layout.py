@@ -139,6 +139,20 @@ class TestViewLayout(TestCase):
             with self.assertRaises(RuntimeError):
                 read()
 
+    def test_eager_op_reads_a_tagged_input_through_its_layout(self):
+        _, _, swa_t, *_ = self._setup("other_axis", tag=True)
+        swa_t[S : 2 * S].copy_(torch.randn((S,) + tuple(swa_t.shape[1:]), dtype=torch.bfloat16))
+        x = swa_t[S + 1 : S + 2]
+        self.assertEqual((x + 1).cpu(), x.cpu() + 1)
+
+    def test_eager_in_place_op_on_a_tagged_view(self):
+        _, _, swa_t, *_ = self._setup("other_axis", tag=True)
+        swa_t[S : 2 * S].copy_(torch.randn((S,) + tuple(swa_t.shape[1:]), dtype=torch.bfloat16))
+        x = swa_t[S + 1 : S + 2]
+        expected = x.cpu() + 1
+        x.add_(1)
+        self.assertEqual(x.cpu(), expected)
+
     def test_multi_view_storage_is_not_relaid_out(self):
         base, *_ = self._setup("other_axis", tag=False)
         with self.assertRaisesRegex(RuntimeError, "rbln_set_device_alloc failed"):
