@@ -1,4 +1,4 @@
-"""Dispatch the GitHub workflow that reports the finished nightly build."""
+"""Dispatch the workflow that reports the finished nightly build and wait for it."""
 
 from __future__ import annotations
 
@@ -8,11 +8,17 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
 
 log = logging.getLogger(__name__)
+
+ACTIONS_API = "https://api.github.com/repos/RBLN-SW/torch-rbln/actions"
+POLL_INTERVAL_SECONDS = 10
+# A GitHub-hosted runner can wait in the queue before the short report job starts.
+RUN_TIMEOUT_SECONDS = 600
 
 
 def nightly_conclusion(wheel_step: str, test_build: str) -> str:
@@ -38,6 +44,36 @@ def nightly_conclusion(wheel_step: str, test_build: str) -> str:
     return "success"
 
 
+def github(token: str, method: str, path: str, payload: dict | None = None) -> dict:
+    request = urllib.request.Request(  # noqa: S310
+        f"{ACTIONS_API}/{path}",
+        data=None if payload is None else json.dumps(payload).encode(),
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method=method,
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+        if response.status != 200:
+            msg = f"GitHub answered {method} {path} with HTTP {response.status}."
+            raise SystemExit(msg)
+        return json.load(response)
+
+
+def wait_for_run(token: str, run_id: int, run_url: str) -> str:
+    deadline = time.monotonic() + RUN_TIMEOUT_SECONDS
+    while True:
+        run = github(token, "GET", f"runs/{run_id}")
+        if run["status"] == "completed":
+            return run["conclusion"]
+        if time.monotonic() >= deadline:
+            msg = f"The nightly report workflow {run_url} did not finish in {RUN_TIMEOUT_SECONDS} seconds."
+            raise SystemExit(msg)
+        time.sleep(POLL_INTERVAL_SECONDS)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     test_build = f"py{os.environ['TORCH_RBLN_PYTHON_VERSION']}-x86_64-Release"
@@ -57,21 +93,23 @@ def main() -> None:
     if not token:
         msg = "The nightly reporting job requires GH_TOKEN with Actions write permission."
         raise SystemExit(msg)
-    request = urllib.request.Request(
-        "https://api.github.com/repos/RBLN-SW/torch-rbln/actions/workflows/report-nightly-crcr.yml/dispatches",
-        data=json.dumps({"ref": "main", "inputs": {"pytorch-sha": torch_sha, "conclusion": conclusion}}).encode(),
-        headers={
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
+    dispatch = github(
+        token,
+        "POST",
+        "workflows/report-nightly-crcr.yml/dispatches",
+        {
+            "ref": "main",
+            "inputs": {"pytorch-sha": torch_sha, "conclusion": conclusion},
+            "return_run_details": True,
         },
-        method="POST",
     )
-    with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-        if response.status not in {200, 204}:
-            msg = f"GitHub did not accept the nightly report dispatch (HTTP {response.status})."
-            raise SystemExit(msg)
-    log.info("Dispatched the nightly CRCR report for PyTorch %s (%s).", torch_sha, conclusion)
+    run_url = dispatch["html_url"]
+    log.info("Dispatched the nightly CRCR report for PyTorch %s (%s): %s", torch_sha, conclusion, run_url)
+    run_conclusion = wait_for_run(token, dispatch["workflow_run_id"], run_url)
+    if run_conclusion != "success":
+        msg = f"The nightly report workflow {run_url} finished with {run_conclusion}."
+        raise SystemExit(msg)
+    log.info("The nightly report workflow %s succeeded.", run_url)
 
 
 if __name__ == "__main__":

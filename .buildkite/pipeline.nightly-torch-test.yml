@@ -70,5 +70,5 @@ steps:
       queue: ${TORCH_RBLN_QUEUE_DEFAULT?}
     secrets:
       GH_TOKEN: GIT_PAT
-    timeout_in_minutes: 5
+    timeout_in_minutes: 15
     image: *test-image

@@ -173,8 +173,10 @@ is off by default. The reporting step uses the `GIT_PAT` secret, which needs
 
 The report uses the PyTorch commit recorded in the selected wheel. It includes
 wheel build failures when that commit is available. Without a verified commit,
-the report step sends no result and fails. A reporting error fails the nightly
-build even when the build and tests pass.
+the report step sends no result and fails. The report step also waits for the
+GitHub workflow that sends the result and fails if that workflow does not
+succeed. A reporting error fails the nightly build even when the build and tests
+pass.
 
 ## Agent queues
 
