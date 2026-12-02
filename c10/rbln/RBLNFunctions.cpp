@@ -1448,7 +1448,7 @@ uint64_t create_view_layout(
       !::rbln::rbln_create_view_layout(
           to_rbln_dtype(dtype), shape, placements, layout),
       "rbln_create_view_layout failed: {}",
-      ::rbln::rbln_get_last_error_message());
+      rbln_get_last_error_message());
   return layout;
 }
 
@@ -1458,7 +1458,7 @@ void mark_multi_view(const void* data) {
   RBLN_CHECK(
       !::rbln::rbln_mark_multi_view(reinterpret_cast<uint64_t>(data)),
       "rbln_mark_multi_view failed: {}",
-      ::rbln::rbln_get_last_error_message());
+      rbln_get_last_error_message());
 }
 
 void memcpy_v2v_multi_layout(const std::vector<V2VCopyOp>& copies) {
@@ -1481,7 +1481,7 @@ void memcpy_v2v_multi_layout(const std::vector<V2VCopyOp>& copies) {
   RBLN_CHECK(
       !::rbln::rbln_memcpy_v2v_multi_layout(rbln_copies),
       "rbln_memcpy_v2v_multi_layout failed: {}",
-      ::rbln::rbln_get_last_error_message());
+      rbln_get_last_error_message());
 }
 
 void memcpy_h2v_multi(const std::vector<H2VCopyOp>& copies) {
@@ -1504,7 +1504,7 @@ void memcpy_h2v_multi(const std::vector<H2VCopyOp>& copies) {
     RBLN_CHECK(
         !::rbln::rbln_memcpy_h2v_multi_layout(layout_copies),
         "rbln_memcpy_h2v_multi_layout failed: {}",
-        ::rbln::rbln_get_last_error_message());
+        rbln_get_last_error_message());
     return;
   }
   // Runtime tuple is (src_host_ptr, dst_vaddr, size). This is the one boundary
@@ -1548,7 +1548,7 @@ void memcpy_v2h_multi(const std::vector<V2HCopyOp>& copies) {
     RBLN_CHECK(
         !::rbln::rbln_memcpy_v2h_multi_layout(layout_copies),
         "rbln_memcpy_v2h_multi_layout failed: {}",
-        ::rbln::rbln_get_last_error_message());
+        rbln_get_last_error_message());
     return;
   }
   // Runtime tuple is (src_vaddr, dst_host_ptr, size). See memcpy_h2v_multi.
