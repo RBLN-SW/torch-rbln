@@ -5,6 +5,7 @@
 #include <c10/util/CallOnce.h>
 #include <rebel/runtime/memory_stats.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -1437,11 +1438,75 @@ void memcpy_v2v_multi(const std::vector<V2VCopyOp>& copies) {
       "rbln_memcpy_v2v_multi failed");
 }
 
+uint64_t create_view_layout(
+    c10::ScalarType dtype,
+    const std::vector<int64_t>& shape,
+    const std::vector<::rbln::DevicePlacement>& placements) {
+  require_runtime("create a view layout");
+  uint64_t layout = 0;
+  RBLN_CHECK(
+      !::rbln::rbln_create_view_layout(
+          to_rbln_dtype(dtype), shape, placements, layout),
+      "rbln_create_view_layout failed: {}",
+      ::rbln::rbln_get_last_error_message());
+  return layout;
+}
+
+void mark_multi_view(const void* data) {
+  RBLN_CHECK(data != nullptr, "mark_multi_view: data is nullptr");
+  require_runtime("mark a multi-view storage");
+  RBLN_CHECK(
+      !::rbln::rbln_mark_multi_view(reinterpret_cast<uint64_t>(data)),
+      "rbln_mark_multi_view failed: {}",
+      ::rbln::rbln_get_last_error_message());
+}
+
+void memcpy_v2v_multi_layout(const std::vector<V2VCopyOp>& copies) {
+  if (copies.empty()) {
+    return;
+  }
+  RtTimer _rt(RT_V2V_MULTI);
+  std::vector<std::tuple<uint64_t, uint64_t, uint64_t, uint64_t, uint64_t>>
+      rbln_copies;
+  rbln_copies.reserve(copies.size());
+  for (const auto& c : copies) {
+    RBLN_CHECK(c.nbytes > 0, "memcpy_v2v_multi_layout: nbytes must be positive");
+    rbln_copies.emplace_back(
+        reinterpret_cast<uint64_t>(c.src),
+        reinterpret_cast<uint64_t>(c.dst),
+        static_cast<uint64_t>(c.nbytes),
+        c.src_layout,
+        c.dst_layout);
+  }
+  RBLN_CHECK(
+      !::rbln::rbln_memcpy_v2v_multi_layout(rbln_copies),
+      "rbln_memcpy_v2v_multi_layout failed: {}",
+      ::rbln::rbln_get_last_error_message());
+}
+
 void memcpy_h2v_multi(const std::vector<H2VCopyOp>& copies) {
   if (copies.empty()) {
     return;
   }
   RtTimer _rt(RT_H2V_MULTI);
+  if (std::any_of(copies.begin(), copies.end(), [](const H2VCopyOp& c) {
+        return c.layout != 0;
+      })) {
+    std::vector<std::tuple<uintptr_t, uint64_t, uint64_t, uint64_t>> layout_copies;
+    layout_copies.reserve(copies.size());
+    for (const auto& c : copies) {
+      layout_copies.emplace_back(
+          reinterpret_cast<uintptr_t>(c.src),
+          reinterpret_cast<uint64_t>(c.dst),
+          static_cast<uint64_t>(c.nbytes),
+          c.layout);
+    }
+    RBLN_CHECK(
+        !::rbln::rbln_memcpy_h2v_multi_layout(layout_copies),
+        "rbln_memcpy_h2v_multi_layout failed: {}",
+        ::rbln::rbln_get_last_error_message());
+    return;
+  }
   // Runtime tuple is (src_host_ptr, dst_vaddr, size). This is the one boundary
   // where the named descriptor's type distinction is erased — see H2VCopyOp.
   std::vector<std::tuple<uintptr_t, uint64_t, uint64_t>> rbln_copies;
@@ -1468,6 +1533,24 @@ void memcpy_v2h_multi(const std::vector<V2HCopyOp>& copies) {
     return;
   }
   RtTimer _rt(RT_V2H_MULTI);
+  if (std::any_of(copies.begin(), copies.end(), [](const V2HCopyOp& c) {
+        return c.layout != 0;
+      })) {
+    std::vector<std::tuple<uint64_t, uintptr_t, uint64_t, uint64_t>> layout_copies;
+    layout_copies.reserve(copies.size());
+    for (const auto& c : copies) {
+      layout_copies.emplace_back(
+          reinterpret_cast<uint64_t>(c.src),
+          reinterpret_cast<uintptr_t>(c.dst),
+          static_cast<uint64_t>(c.nbytes),
+          c.layout);
+    }
+    RBLN_CHECK(
+        !::rbln::rbln_memcpy_v2h_multi_layout(layout_copies),
+        "rbln_memcpy_v2h_multi_layout failed: {}",
+        ::rbln::rbln_get_last_error_message());
+    return;
+  }
   // Runtime tuple is (src_vaddr, dst_host_ptr, size). See memcpy_h2v_multi.
   std::vector<std::tuple<uint64_t, uintptr_t, uint64_t>> rbln_copies;
   rbln_copies.reserve(copies.size());

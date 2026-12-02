@@ -2,6 +2,7 @@
 #include <ATen/native/rbln/RBLNCPUFastPaths.h>
 #include <ATen/native/rbln/RBLNCopy.h>
 #include <ATen/native/rbln/RBLNTensorUtils.h>
+#include <ATen/native/rbln/RBLNViewLayout.h>
 #include <c10/core/impl/VirtualGuardImpl.h>
 #include <c10/rbln/DeviceMappingManager.h>
 #include <c10/rbln/RBLNFallbackConfig.h>
@@ -488,6 +489,76 @@ void register_internal_api(py::module_& module) {
             device_placements);
       },
       "Internal: configure a tensor's device placements");
+
+  module.def(
+      "_create_view_layout",
+      [](c10::ScalarType dtype,
+         const std::vector<int64_t>& shape,
+         const std::vector<std::tuple<
+             uint32_t,
+             uint32_t,
+             std::vector<std::tuple<int64_t, int64_t, int64_t>>>>& placements) {
+        std::vector<::rbln::DevicePlacement> device_placements;
+        device_placements.reserve(placements.size());
+        for (const auto& [node_id, chiplet_id, axes] : placements) {
+          auto& placement = device_placements.emplace_back();
+          placement.node_id = node_id;
+          placement.chiplet_id = chiplet_id;
+          for (const auto& [axis, begin, end] : axes) {
+            placement.slice_axes.push_back({axis, begin, end});
+          }
+        }
+        return c10::rbln::create_view_layout(dtype, shape, device_placements);
+      },
+      "Internal: register a view layout and return its id");
+
+  module.def(
+      "_mark_multi_view",
+      [](const at::Tensor& tensor) {
+        TORCH_CHECK(
+            tensor.device().is_privateuseone(),
+            "mark_multi_view: tensor must be an RBLN tensor");
+        c10::rbln::mark_multi_view(tensor.storage().data());
+      },
+      "Internal: mark a tensor's storage as read through several view layouts");
+
+  module.def(
+      "_set_view_layout",
+      [](const at::Tensor& tensor, uint64_t layout) {
+        TORCH_CHECK(
+            tensor.device().is_privateuseone(),
+            "set_view_layout: tensor must be an RBLN tensor");
+        at::native::rbln::set_view_layout(tensor, layout);
+      },
+      "Internal: tag a view with a view layout id (0 clears)");
+
+  module.def(
+      "_get_view_layout",
+      [](const at::Tensor& tensor) {
+        return at::native::rbln::view_layout_of(tensor);
+      },
+      "Internal: a tensor's view layout id, 0 when untagged");
+
+  module.def(
+      "_layout_copy_",
+      [](const at::Tensor& dst,
+         const at::Tensor& src,
+         uint64_t dst_layout,
+         uint64_t src_layout) {
+        at::native::rbln::layout_copy(dst, src, dst_layout, src_layout);
+      },
+      "Internal: copy with each side read through the given view layout");
+
+  module.def(
+      "_layout_foreach_copy_",
+      [](const std::vector<at::Tensor>& dsts,
+         const std::vector<at::Tensor>& srcs,
+         const std::vector<uint64_t>& dst_layouts,
+         const std::vector<uint64_t>& src_layouts) {
+        at::native::rbln::layout_foreach_copy(
+            dsts, srcs, dst_layouts, src_layouts);
+      },
+      "Internal: batched device copy with per-pair view layouts");
 
   // Set target's device-allocation layout to match ref's, without copying data.
   // Used by torch_rbln.set_device_layout_like().
