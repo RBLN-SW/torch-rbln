@@ -137,7 +137,8 @@ branches, and their pins are set by hand when those branches are cut.
 For each repository below whose pin is older than the target version, the
 pipeline force-pushes the pin update to the `update-torch-rbln` branch of that
 repository, dropping any change pushed there, and opens or updates its pull
-request against `dev`.
+request against `dev`. A pull request it opens is a draft, assigned to
+`rebel-huijong` and `rebel-minkyu`.
 
 | Repository       | Pin                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------- |
@@ -145,7 +146,10 @@ request against `dev`.
 | `rebel-compiler` | `TORCH_RBLN` in `.buildkite/pr.yml`, which also picks the tag its test suite comes from |
 
 The range of a new patch line admits it from its first development release, such
-as `>=0.12.2.dev0,<0.12.3`.
+as `>=0.12.2.dev0,<0.12.3`. `uv.lock` is locked with a uv that the
+`required-version` of `vllm-rbln` admits, which may be later than the one in the
+image. A step that opens or updates a pull request annotates the build with a
+link to it.
 
 | Variable                 | Default                              | Description                                                                                              |
 | ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
