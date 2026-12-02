@@ -133,6 +133,12 @@ class TestViewLayout(TestCase):
         with self.assertRaises(RuntimeError):
             swa_t[S : S + 1, ..., :44, :].copy_(swa_t[0:1, ..., :44, :])
 
+    def test_host_read_without_layout_is_rejected(self):
+        base, *_ = self._setup("other_axis", tag=False)
+        for read in (base.cpu, lambda: base[0].cpu()):
+            with self.assertRaises(RuntimeError):
+                read()
+
     def test_multi_view_storage_is_not_relaid_out(self):
         base, *_ = self._setup("other_axis", tag=False)
         with self.assertRaisesRegex(RuntimeError, "rbln_set_device_alloc failed"):
