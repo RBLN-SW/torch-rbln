@@ -23,7 +23,7 @@ jobs:
     if: >-
       github.repository == 'RBLN-SW/torch-rbln' &&
       github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: rbln-sw-k8s-general
     timeout-minutes: 5
     permissions:
       id-token: write
@@ -42,6 +42,13 @@ jobs:
             echo 'Expected a success or failure conclusion.' >&2
             exit 1
           fi
+
+      # The callback action runs python3, which the runner image may lack.
+      - name: Set up Python
+        # yamllint disable-line rule:line-length
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
 
       - name: Report to PyTorch CRCR
         # yamllint disable-line rule:line-length
