@@ -1,0 +1,60 @@
+---
+name: Report nightly torch test to PyTorch CRCR
+
+'on':
+  workflow_dispatch:
+    inputs:
+      pytorch-sha:
+        description: PyTorch commit recorded in the selected nightly wheel
+        required: true
+        type: string
+      conclusion:
+        description: Conclusion of the Obedients nightly build and core tests
+        required: true
+        type: choice
+        options:
+          - success
+          - failure
+
+permissions: {}
+
+jobs:
+  report:
+    if: >-
+      github.repository == 'RBLN-SW/torch-rbln' &&
+      github.ref == 'refs/heads/main'
+    runs-on: rbln-sw-k8s-general
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Validate report inputs
+        shell: bash
+        env:
+          PYTORCH_SHA: ${{ inputs.pytorch-sha }}
+          CONCLUSION: ${{ inputs.conclusion }}
+        run: |
+          if [[ ! "${PYTORCH_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Expected a full PyTorch commit SHA.' >&2
+            exit 1
+          fi
+          if [[ ! "${CONCLUSION}" =~ ^(success|failure)$ ]]; then
+            echo 'Expected a success or failure conclusion.' >&2
+            exit 1
+          fi
+
+      # The callback action runs python3, which the runner image may lack.
+      - name: Set up Python
+        # yamllint disable-line rule:line-length
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Report to PyTorch CRCR
+        # yamllint disable-line rule:line-length
+        uses: pytorch/test-infra/.github/actions/cross-repo-ci-relay-callback@e9b5b0a4c36ebfde49dec880ae77705038009471
+        with:
+          event-type: nightly
+          status: completed
+          conclusion: ${{ inputs.conclusion }}
+          delivery-id: ${{ inputs.pytorch-sha }}

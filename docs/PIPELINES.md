@@ -165,6 +165,19 @@ pin and runs the `core` Python test suite for RBLN-CR13.
 | `TORCH_RBLN_PYTHON_VERSION` | `3.12`     | The Python version                      |
 | `TORCH_RBLN_TORCH_VERSION`  | The latest | The nightly `torch` version to build on |
 
+The PyTorch CRCR integration of `torch-rbln` is at the L2 stage.
+Nightly reporting to the [PyTorch CRCR dashboard](https://hud.pytorch.org/crcr)
+is off by default. The reporting step uses the `GIT_PAT` secret, which needs
+`Actions: write` on `RBLN-SW/torch-rbln`. To enable reporting, set
+`CRCR_NIGHTLY_ENABLED=true` in the nightly pipeline's upload step environment.
+
+The report uses the PyTorch commit recorded in the selected wheel. It includes
+wheel build failures when that commit is available. Without a verified commit,
+the report step sends no result and fails. The report step also waits for the
+GitHub workflow that sends the result and fails if that workflow does not
+succeed. A reporting error fails the nightly build even when the build and tests
+pass.
+
 ## Agent queues
 
 The entry files do not hard-code queue names. The upload step in each pipeline's
