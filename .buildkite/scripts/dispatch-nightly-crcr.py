@@ -31,15 +31,16 @@ def nightly_conclusion(wheel_step: str, test_build: str) -> str:
         f"run-python-tests-{test_build}-RBLN-CR13-core-2-npus",
     ]
     for step in steps:
-        outcome = subprocess.check_output(  # noqa: S603
-            ["buildkite-agent", "step", "get", "outcome", "--step", step],  # noqa: S607
+        # Obedients has no "outcome" step attribute, so read the job state.
+        state = subprocess.check_output(  # noqa: S603
+            ["buildkite-agent", "step", "get", "state", "--step", step],  # noqa: S607
             text=True,
         ).strip()
-        if outcome in {"hard_failed", "soft_failed", "errored"}:
-            log.info("Nightly step %s finished with %s.", step, outcome)
+        log.info("Nightly step %s is %s.", step, state)
+        if state in {"failed", "timed_out"}:
             return "failure"
-        if outcome != "passed":
-            msg = f"Unexpected outcome {outcome!r} for nightly step {step}."
+        if state != "passed":
+            msg = f"Unexpected state {state!r} for nightly step {step}."
             raise SystemExit(msg)
     return "success"
 
