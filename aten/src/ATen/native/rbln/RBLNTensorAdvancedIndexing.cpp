@@ -82,7 +82,9 @@ bool try_index_rows(
   if (fn == nullptr || !values_or_out.defined() ||
       values_or_out.scalar_type() != self.scalar_type() ||
       values_or_out.device() != self.device() ||
-      !values_or_out.is_contiguous()) {
+      !values_or_out.is_contiguous() ||
+      // The runtime binds only the start of an allocation.
+      self.storage_offset() != 0 || values_or_out.storage_offset() != 0) {
     return false;
   }
   const auto operands = index_rows_operands(self, indices);
@@ -95,8 +97,10 @@ bool try_index_rows(
   const bool per_point =
       values_or_out.dim() == 1 && values_or_out.numel() == len;
   // A put of one value (min-tokens' -inf) is cheaper as index_put_native.
+  // An accumulate takes one value in the shapes native broadcasting accepts.
+  const bool one_value = values_or_out.dim() <= 1 && values_or_out.numel() == 1;
   const bool shape_ok = kind == IndexRowsKind::kPutAccumulate
-      ? per_point || values_or_out.numel() == 1
+      ? per_point || one_value
       : per_point;
   return shape_ok && fn(kind, self, rows, cols, values_or_out);
 }

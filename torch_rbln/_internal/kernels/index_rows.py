@@ -12,9 +12,11 @@ per-batch-row slots:
                          that share a row share a slot, and unused slots name
                          distinct untouched rows.
   lane   [J, B, T, 64]   layer j marks the lane of the j-th point, in index order,
-                         that falls in a slot. J is the most points one slot holds;
-                         a later layer overrides an earlier one, so the last write
-                         to a point wins, as on the CPU.
+                         that falls in a slot. J is the most points one slot holds,
+                         rounded up to a power of two (empty layers change nothing)
+                         so that few programs are compiled; a later layer overrides
+                         an earlier one, so the last write to a point wins, as on
+                         the CPU. Puts only, built on the first put.
   perm   [J, B*T]        the value each layer of a slot takes.
   eslot, elane [Kp, ...] each point's slot and lane, for the gather.
 
@@ -48,6 +50,9 @@ _LANES = 64
 _GATHER, _PUT, _PUT_ACCUMULATE = 0, 1, 2
 # Plans kept for distinct index pairs; vLLM holds one pair per logits processor.
 _MAX_PLANS = 16
+# Most points one 64-wide row takes in a put: each unrolls a layer into the
+# program and adds B*T*64 bytes to ``lane``. More go point by point.
+_MAX_LAYERS = 16
 
 
 # --- Programs -------------------------------------------------------------------
@@ -147,20 +152,47 @@ def _host_index(index: torch.Tensor, size: int, dim: int) -> torch.Tensor:
 
 
 class _Plan:
-    __slots__ = ("device", "elane", "eslot", "idx", "k", "kp", "lane", "perm", "perm_zero")
+    __slots__ = (
+        "device",
+        "elane",
+        "eslot",
+        "idx",
+        "j",
+        "k",
+        "kp",
+        "lane",
+        "layer",
+        "perm",
+        "perm_zero",
+        "point_lane",
+        "point_slot",
+        "repeats",
+    )
 
-    def __init__(self, device, k, kp, idx, lane, perm, eslot, elane):
+    def __init__(self, device, k, kp, idx, eslot, elane, *, j, layer, point_slot, point_lane, repeats):
         self.device = device
         self.k, self.kp = k, kp
-        self.idx, self.lane, self.perm, self.eslot, self.elane = idx, lane, perm, eslot, elane
+        self.idx, self.eslot, self.elane = idx, eslot, elane
+        self.j, self.repeats = j, repeats
+        self.layer, self.point_slot, self.point_lane = layer, point_slot, point_lane
+        self.lane: torch.Tensor | None = None
+        self.perm: torch.Tensor | None = None
         self.perm_zero: torch.Tensor | None = None
 
-    def perm_for(self, values: torch.Tensor) -> torch.Tensor:
+    def layers(self, values: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """``lane`` and the ``perm`` for these values, built on the first put."""
+        if self.lane is None or self.perm is None:
+            b, t = self.idx.shape
+            lane = torch.zeros(self.j, b * t, _LANES, dtype=torch.bool)
+            lane[self.layer, self.point_slot, self.point_lane] = True
+            perm = torch.zeros(self.j, b * t, dtype=torch.int32)
+            perm[self.layer, self.point_slot] = torch.arange(self.k, dtype=torch.int32)
+            self.lane, self.perm = lane.view(self.j, b, t, _LANES).to(self.device), perm.to(self.device)
         if values.numel() == self.k:
-            return self.perm
+            return self.lane, self.perm
         if self.perm_zero is None:
             self.perm_zero = torch.zeros(self.perm.shape, dtype=torch.int32).to(self.device)
-        return self.perm_zero
+        return self.lane, self.perm_zero
 
 
 def _build_plan(rows: torch.Tensor, cols: torch.Tensor, b: int, v: int, device: torch.device) -> _Plan | None:
@@ -194,12 +226,8 @@ def _build_plan(rows: torch.Tensor, cols: torch.Tensor, b: int, v: int, device: 
     sorted_slot, order = torch.sort(eslot, stable=True)
     layer = torch.empty(k, dtype=torch.long)
     layer[order] = torch.arange(k) - torch.searchsorted(sorted_slot, sorted_slot)
-    j = int(layer.max()) + 1
+    j = _next_pow2(int(layer.max()) + 1, 1)
     lane_of = c % _LANES
-    lane = torch.zeros(j, b * t, _LANES, dtype=torch.bool)
-    lane[layer, eslot, lane_of] = True
-    perm = torch.zeros(j, b * t, dtype=torch.int32)
-    perm[layer, eslot] = torch.arange(k, dtype=torch.int32)
 
     kp = _next_pow2(k, 16)
     eslot_p = torch.zeros(kp, dtype=torch.int32)
@@ -213,10 +241,13 @@ def _build_plan(rows: torch.Tensor, cols: torch.Tensor, b: int, v: int, device: 
         k,
         kp,
         idx.to(device),
-        lane.view(j, b, t, _LANES).to(device),
-        perm.to(device),
         eslot_p.to(device),
         elane.to(device),
+        j=j,
+        layer=layer,
+        point_slot=eslot,
+        point_lane=lane_of,
+        repeats=torch.unique(r * v + c).numel() < k,
     )
 
 
@@ -258,7 +289,8 @@ def _plan_for(self: torch.Tensor, rows: torch.Tensor, cols: torch.Tensor) -> _Pl
         hit = None
     if hit is not None and versions is not None and hit.versions == versions:
         return hit.plan
-    host_rows, host_cols = rows.to("cpu", torch.long), cols.to("cpu", torch.long)
+    # copy=True: a host int64 index comes back as is, and the cache would alias it.
+    host_rows, host_cols = rows.to("cpu", torch.long, copy=True), cols.to("cpu", torch.long, copy=True)
     if hit is not None and versions is None and torch.equal(hit.rows, host_rows) and torch.equal(hit.cols, host_cols):
         return hit.plan
     plan = _build_plan(host_rows, host_cols, self.shape[0], self.shape[1], self.device)
@@ -270,20 +302,13 @@ def _plan_for(self: torch.Tensor, rows: torch.Tensor, cols: torch.Tensor) -> _Pl
     return plan
 
 
-# Device buffers the values are padded into, by (device, dtype, length).
-_value_buffers: dict[tuple, torch.Tensor] = {}
-
-
 def _padded_values(values: torch.Tensor, plan: _Plan) -> torch.Tensor:
     if values.numel() != plan.k:
         return values.reshape(1)
     if plan.k == plan.kp:
         return values
-    key = (values.device, values.dtype, plan.kp)
-    buf = _value_buffers.get(key)
-    if buf is None:
-        buf = torch.zeros(plan.kp, dtype=values.dtype).to(values.device)
-        _value_buffers[key] = buf
+    # Per call, as calls may overlap. The padding is never read: perm only names points.
+    buf = torch.empty(plan.kp, dtype=values.dtype, device=values.device)
     buf[: plan.k].copy_(values)
     return buf
 
@@ -305,8 +330,13 @@ def _index_rows(kind: int, self: torch.Tensor, rows: torch.Tensor, cols: torch.T
             _run(kind, (x3, plan.idx, plan.eslot, plan.elane), full)
             out.copy_(full[: plan.k])
         return True
+    # The program sums a repeated point's values before adding x, which can
+    # overflow where the point-by-point path does not.
+    if plan.j > _MAX_LAYERS or (kind == _PUT_ACCUMULATE and plan.repeats):
+        return False
     values = values_or_out
-    _run(kind, (x3, plan.idx, plan.lane, plan.perm_for(values), _padded_values(values, plan)), x3)
+    lane, perm = plan.layers(values)
+    _run(kind, (x3, plan.idx, lane, perm, _padded_values(values, plan)), x3)
     return True
 
 
