@@ -1,3 +1,4 @@
+import functools
 import math
 import os
 import sys
@@ -212,10 +213,19 @@ def extract_device_id_from_inputs(*args, **kwargs):
     return None
 
 
-def held_view_key(tensors, *, declare_held_pv: bool) -> tuple | None:
-    """The physical view each device input holds, while the backend declares it.
+@functools.cache
+def _held_views(ports: tuple[int, ...]):
+    # The released rebel-compiler wheel is obfuscated, so pyrefly cannot see this name.
+    # pyrefly: ignore[missing-module-attribute]
+    from rebel.core.compilation._physical_view import HeldViews  # noqa: PLC0415
 
-    The backend compiles one variant per held view and picks it in ``HeldViewGuard``,
+    return HeldViews(None, list(ports))
+
+
+def held_view_key(tensors, *, declare_held_pv: bool) -> tuple | None:
+    """The backend's held-view key for these inputs, while it declares held views.
+
+    The backend compiles one variant per key and picks it in ``HeldViewGuard``,
     which the cached-runtime path skips, so the cache key splits them instead.
     ``RBLN_DECLARE_HELD_PV`` overrides the option, as it does in the backend.
     """
@@ -225,11 +235,10 @@ def held_view_key(tensors, *, declare_held_pv: bool) -> tuple | None:
         declare_held_pv = flags.RBLN_DECLARE_HELD_PV == "on"
     if not declare_held_pv:
         return None
-    # The released rebel-compiler wheel is obfuscated, so pyrefly cannot see this name.
-    # pyrefly: ignore[missing-module-attribute]
-    from rebel.core.compilation._physical_view import _held_hash  # noqa: PLC0415
-
-    return tuple(_held_hash(t) if t.device.type == "rbln" else None for t in tensors)
+    ports = tuple(i for i, t in enumerate(tensors) if t.device.type == "rbln")
+    if not ports:
+        return None
+    return _held_views(ports).key(tensors)
 
 
 def extract_warm_cache_key(*args, **kwargs):
