@@ -112,6 +112,9 @@ uv lock
 
 Before a final release or a post-release is tagged, the pin must be a released
 version, and `uv.lock` must record the `rbln` index (`pypi.rbln.ai`) as the
-source of `rebel-compiler`. Release candidates may keep a development build. If
-`uv.lock` was generated before the release reached that index, `uv lock` alone
-keeps the old entry; update it with `uv lock --upgrade-package rebel-compiler`.
+source of `rebel-compiler` on x86_64. On aarch64, `[tool.uv.sources]` takes it
+from `rbln-internal`, where the aarch64 wheels of a build are published, so its
+lock entry names that index instead. Release candidates may keep a development
+build. If `uv.lock` was generated before the release reached the `rbln` index,
+`uv lock` alone keeps the old entry; update it with
+`uv lock --upgrade-package rebel-compiler`.

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Build and verify a wheel, which must match `TORCH_RBLN_VERSION_TAG` if set.
+# With `--skip-without-rebel-compiler`, build nothing when the pinned
+# `rebel-compiler` build has no wheel for this machine and Python.
 #
 # Usage:
 #   build-wheel.sh --build-type <Release|Debug>
 #                  --artifact-dir <name>
+#                  [--skip-without-rebel-compiler]
 set -euo pipefail
 
 build_type=""
 artifact_dir=""
+skip_without_rebel_compiler="false"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build-type)
@@ -17,6 +21,10 @@ while [[ $# -gt 0 ]]; do
     --artifact-dir)
       artifact_dir="$2"
       shift 2
+      ;;
+    --skip-without-rebel-compiler)
+      skip_without_rebel_compiler="true"
+      shift
       ;;
     *)
       echo "Unknown argument: $1" >&2
@@ -33,6 +41,38 @@ fi
 if [[ -z "${artifact_dir}" ]]; then
   echo "--artifact-dir is required" >&2
   exit 2
+fi
+
+if [[ "${skip_without_rebel_compiler}" == "true" ]]; then
+  rebel_compiler_index="$(
+    .buildkite/scripts/read_index_setting.py \
+      --index-of rebel-compiler \
+      --setting name
+  )"
+  echo "--- Checking ${rebel_compiler_index} index"
+  rebel_compiler_build="$(
+    uv run \
+      --no-config \
+      tools/pin_rebel_compiler.py \
+        --current
+  )"
+  python_tag="$(
+    python3 \
+      -c 'import sys; print("cp%d%d" % sys.version_info[:2])'
+  )"
+  # `rebel-compiler` publishes `manylinux_2_34` wheels. Should it move to
+  # another tag, this check finds no wheel and skips the build.
+  compatibility_tags="${python_tag}-${python_tag}-manylinux_2_34_$(uname -m)"
+  wheel_file="rebel_compiler-${rebel_compiler_build}-${compatibility_tags}.whl"
+  published="$(
+    .buildkite/scripts/check_index_listing.py \
+      --index "${rebel_compiler_index}" \
+      --wheel-filename "${wheel_file}"
+  )"
+  if [[ "${published}" != "true" ]]; then
+    echo "${wheel_file} is not on the ${rebel_compiler_index} index; nothing to build"
+    exit 0
+  fi
 fi
 
 if [[ "${build_type}" == "Debug" ]]; then
@@ -96,8 +136,8 @@ uv run \
 echo "--- Installing wheel in clean environment"
 uv venv \
   verify-install/.venv
-# Installing a built wheel skips the indexes `pyproject.toml` marks
-# `explicit`, so `--index` names the one `torch` comes from.
+# Installing a built wheel ignores `[tool.uv.sources]`, so `--index` names the
+# index each sourced package comes from on this machine.
 torch_index="$(
   .buildkite/scripts/read_index_setting.py \
     --index-of torch \
@@ -108,9 +148,24 @@ torch_index_url="$(
     --index-of torch \
     --setting url
 )"
+indexes=(--index "${torch_index}=${torch_index_url}")
+rebel_compiler_index="$(
+  .buildkite/scripts/read_index_setting.py \
+    --index-of rebel-compiler \
+    --setting name \
+    --optional
+)"
+if [[ -n "${rebel_compiler_index}" ]]; then
+  rebel_compiler_index_url="$(
+    .buildkite/scripts/read_index_setting.py \
+      --index-of rebel-compiler \
+      --setting url
+  )"
+  indexes+=(--index "${rebel_compiler_index}=${rebel_compiler_index_url}")
+fi
 uv pip install \
   --python verify-install/.venv/bin/python \
-  --index "${torch_index}=${torch_index_url}" \
+  "${indexes[@]}" \
   "${wheel}[runtime]"
 
 echo "--- Verifying versions and debug marker"

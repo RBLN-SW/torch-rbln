@@ -6,6 +6,35 @@
 #   build-wheel-nightly-torch.sh --artifact-dir <name>
 set -euo pipefail
 
+record_crcr_pytorch_sha() (
+  local torch_version="$1" index_url="$2" scratch torch_sha
+  scratch="$(mktemp --directory)" || exit 1
+  trap 'rm --recursive --force "${scratch}"' EXIT
+
+  # The nightly branch can advance without publishing the matching wheel.
+  uv pip install \
+    --no-config \
+    --no-deps \
+    --index "pytorch-nightly-cpu=${index_url}" \
+    --target "${scratch}" \
+    "torch==${torch_version}" || exit 1
+  torch_sha="$(
+    sed \
+      --quiet \
+      --regexp-extended \
+      "s/^git_version = ['\"]([0-9a-f]{40})['\"]$/\1/p" \
+      "${scratch}/torch/version.py"
+  )" || exit 1
+  if [[ ! "${torch_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Could not read PyTorch's git_version from torch==${torch_version}." >&2
+    exit 1
+  fi
+
+  cd "${scratch}" || exit 1
+  printf '%s\n' "${torch_sha}" >nightly-pytorch-sha || exit 1
+  buildkite-agent artifact upload nightly-pytorch-sha
+)
+
 artifact_dir=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -69,10 +98,19 @@ if [[ -z "${torch_version}" ]]; then
 fi
 echo "Resolved ${requirement} to ${torch_version}"
 
+if [[ "${CRCR_NIGHTLY_ENABLED:-false}" == "true" && "${BUILDKITE_BRANCH:-}" == "main" ]]; then
+  echo "--- Recording PyTorch commit for CRCR reporting"
+  if ! record_crcr_pytorch_sha "${torch_version}" "${index_url}"; then
+    echo "Could not record the PyTorch commit for CRCR reporting." >&2
+  fi
+fi
+
 echo "--- Pinning torch to ${torch_version}"
+# PyTorch nightlies may omit wheels for Python versions outside this build.
 .buildkite/scripts/package/pin_torch.py \
   --torch-version "${torch_version}" \
-  --torch-index pytorch-nightly-cpu
+  --torch-index pytorch-nightly-cpu \
+  --lock-current-python
 uv lock
 
 .buildkite/scripts/package/build-wheel.sh \

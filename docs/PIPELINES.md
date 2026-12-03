@@ -14,15 +14,16 @@ scripts.
 
 ## Pipelines
 
-| Pipeline                                                              | Build source             | Description                                                              | Commit status       |
-| --------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------ | ------------------- |
-| [PR title lint](../.buildkite/pipeline.pr-title-lint.yml)             | Pull requests            | Checks that the pull request title follows Conventional Commits          | `PR title lint`     |
-| [Pre-merge checks](../.buildkite/pipeline.pre-merge-checks.yml)       | Pull requests            | Lints, builds, and tests the pull request                                | `Pre-merge checks`  |
-| [Post-merge checks](../.buildkite/pipeline.post-merge-checks.yml)     | Pushes to `main`         | Lints, builds, and tests the merged commit                               | `Post-merge checks` |
-| [Release checks](../.buildkite/pipeline.release-checks.yml)           | Daily schedule on `main` | Checks the wheels a release ships, then promotes them                    | `Release checks`    |
-| [Release](../.buildkite/pipeline.release.yml)                         | Manual                   | Tags a commit and publishes its wheels                                   | —                   |
-| [Dependency updates](../.buildkite/pipeline.dependency-updates.yml)   | Daily schedule on `main` | Opens a pull request that updates `rebel-compiler` to the latest version | —                   |
-| [Nightly `torch` test](../.buildkite/pipeline.nightly-torch-test.yml) | Daily schedule on `main` | Tests against nightly `torch`                                            | —                   |
+| Pipeline                                                                        | Build source             | Description                                                                               | Commit status       |
+| ------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------- | ------------------- |
+| [PR title lint](../.buildkite/pipeline.pr-title-lint.yml)                       | Pull requests            | Checks that the pull request title follows Conventional Commits                           | `PR title lint`     |
+| [Pre-merge checks](../.buildkite/pipeline.pre-merge-checks.yml)                 | Pull requests            | Lints, builds, and tests the pull request                                                 | `Pre-merge checks`  |
+| [Post-merge checks](../.buildkite/pipeline.post-merge-checks.yml)               | Pushes to `main`         | Lints, builds, and tests the merged commit                                                | `Post-merge checks` |
+| [Release checks](../.buildkite/pipeline.release-checks.yml)                     | Daily schedule on `main` | Checks the wheels a release ships, then promotes them                                     | `Release checks`    |
+| [Release](../.buildkite/pipeline.release.yml)                                   | Manual                   | Tags a commit and publishes its wheels                                                    | —                   |
+| [Dependency updates](../.buildkite/pipeline.dependency-updates.yml)             | Daily schedule on `main` | Opens a pull request that updates `rebel-compiler` to the latest version                  | —                   |
+| [Nightly `torch` test](../.buildkite/pipeline.nightly-torch-test.yml)           | Daily schedule on `main` | Tests against nightly `torch`                                                             | —                   |
+| [Post-release pin updates](../.buildkite/pipeline.post-release-pin-updates.yml) | Manual                   | Opens pull requests that update the `torch-rbln` pins of `vllm-rbln` and `rebel-compiler` | —                   |
 
 A build created by a GitHub event or a schedule reports its commit status. A
 manual build reports one only with `TORCH_RBLN_COMMIT_STATUS=true`.
@@ -89,7 +90,11 @@ from the `rbln-internal` index. When the index lacks that wheel, release checks
 on `main` build and publish it first; on any other branch, the `Debug` wheel
 build fails because it cannot lock an unpublished wheel.
 
-The aarch64 wheel builds soft fail, as they do in the release pipeline.
+As in the release pipeline, an aarch64 wheel builds only for a Python version
+whose pinned `rebel-compiler` build has an aarch64 wheel on the index
+`[tool.uv.sources]` names for aarch64. For every other Python version, the build
+step passes without building, and its log says why. A build that starts and
+fails fails the pipeline.
 
 On `main`, once every other step passes, the promotion steps publish the
 `Release` wheels to the `rbln-nightly` index.
@@ -123,6 +128,33 @@ pin, the pipeline force-pushes the
 `update-rebel-compiler` branch, dropping any change pushed there, and opens or
 updates its pull request. It runs only on `main`.
 
+## Post-release pin updates
+
+The pipeline keeps the `dev` branches below on the alpha releases of
+`torch-rbln`, which come from `main`. The rc and final releases come from release
+branches, and their pins are set by hand when those branches are cut.
+
+For each repository below whose pin is older than the target version, the
+pipeline force-pushes the pin update to the `update-torch-rbln` branch of that
+repository, dropping any change pushed there, and opens or updates its pull
+request against `dev`. A pull request it opens is a draft, assigned to
+`rebel-huijong` and `rebel-minkyu`.
+
+| Repository       | Pin                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `vllm-rbln`      | `uv.lock`, and the range in `pyproject.toml` when the version starts a new patch line   |
+| `rebel-compiler` | `TORCH_RBLN` in `.buildkite/pr.yml`, which also picks the tag its test suite comes from |
+
+The range of a new patch line admits it from its first development release, such
+as `>=0.12.2.dev0,<0.12.3`. `uv.lock` is locked with a uv that the
+`required-version` of `vllm-rbln` admits, which may be later than the one in the
+image. A step that opens or updates a pull request annotates the build with a
+link to it.
+
+| Variable                 | Default                              | Description                                                                                              |
+| ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `TORCH_RBLN_PIN_VERSION` | The latest alpha release on pypi.org | The version to pin to, such as `0.12.1a1` without a leading `v`. It must be an alpha release on pypi.org |
+
 ## Nightly `torch` test
 
 The nightly `torch` test builds against nightly `torch` instead of the `torch`
@@ -132,6 +164,19 @@ pin and runs the `core` Python test suite for RBLN-CR13.
 | --------------------------- | ---------- | --------------------------------------- |
 | `TORCH_RBLN_PYTHON_VERSION` | `3.12`     | The Python version                      |
 | `TORCH_RBLN_TORCH_VERSION`  | The latest | The nightly `torch` version to build on |
+
+The PyTorch CRCR integration of `torch-rbln` is at the L2 stage.
+Nightly reporting to the [PyTorch CRCR dashboard](https://hud.pytorch.org/crcr)
+is off by default. The reporting step uses the `GIT_PAT` secret, which needs
+`Actions: write` on `RBLN-SW/torch-rbln`. To enable reporting, set
+`CRCR_NIGHTLY_ENABLED=true` in the nightly pipeline's upload step environment.
+
+The report uses the PyTorch commit recorded in the selected wheel. It includes
+wheel build failures when that commit is available. Without a verified commit,
+the report step sends no result and fails. The report step also waits for the
+GitHub workflow that sends the result and fails if that workflow does not
+succeed. A reporting error fails the nightly build even when the build and tests
+pass.
 
 ## Agent queues
 
