@@ -5,6 +5,7 @@ env:
   TORCH_RBLN_QUEUE_AMD64_CR13: ${TORCH_RBLN_QUEUE_AMD64_CR13?}
   TORCH_RBLN_PYTHON_VERSION: ${TORCH_RBLN_PYTHON_VERSION:-3.12}
   TORCH_RBLN_TORCH_VERSION: ${TORCH_RBLN_TORCH_VERSION:-}
+  CRCR_NIGHTLY_ENABLED: ${CRCR_NIGHTLY_ENABLED:-false}
 
 common:
   test-image: &test-image >-
@@ -54,3 +55,20 @@ steps:
           TORCH_RBLN_TEST_SUITES: core
         timeout_in_minutes: 5
         image: *test-image
+
+  - wait: ~
+    continue_on_failure: true
+
+  - label: Report nightly result to PyTorch CRCR
+    key: report-nightly-crcr
+    if: >-
+      build.branch == "main" && "${CRCR_NIGHTLY_ENABLED:-false}" == "true"
+    command: |
+      uv run --no-project --no-config python \
+        .buildkite/scripts/dispatch-nightly-crcr.py
+    agents:
+      queue: ${TORCH_RBLN_QUEUE_DEFAULT?}
+    secrets:
+      GH_TOKEN: GIT_PAT
+    timeout_in_minutes: 15
+    image: *test-image

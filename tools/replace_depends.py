@@ -26,6 +26,15 @@ def main() -> None:
     pattern = re.compile(r'"' + re.escape(options.source) + r'(?![a-zA-Z0-9._-])[^"]*"')
     new_content = pattern.sub(f'"{options.target}"', content)
 
+    # A [tool.uv.sources] entry outranks a direct reference wherever its markers
+    # apply, so drop it to keep the reference in force on every platform.
+    if "@" in options.target:
+        source_entry = re.compile(
+            r"^" + re.escape(options.source) + r"\s*=\s*(\{[^}\n]*\}|\[[^\n]*\]|\[.*?^\])[ \t]*\n",
+            re.MULTILINE | re.DOTALL,
+        )
+        new_content = source_entry.sub("", new_content)
+
     set_index = options.set_index
 
     if set_index is not None:
