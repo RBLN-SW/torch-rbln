@@ -354,16 +354,6 @@ def validate_masked_fill_operands(input, mask, value):
     return shape
 
 
-def expand_masked_fill_self(args, shape):
-    # Upstream's functional masked_fill expands ``self`` to the broadcast shape before
-    # the fill. A ``self`` with a size-1 last dim fails the alignment check otherwise.
-    # TODO: remove once masked_fill is in ``OpCategories.ALIGN_EXEMPT_OPS``.
-    input, mask, value = args
-    if input.shape == shape:
-        return args
-    return input.expand(shape).contiguous(), mask, value
-
-
 def handle_empty_masked_fill(args, shape, out=None):
     # An empty input to a compiled program can cause std::bad_alloc at runtime creation.
     ret = out if out is not None else args[0].new_empty(shape)

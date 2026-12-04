@@ -22,7 +22,6 @@ from unittest import mock
 
 import pytest
 import torch
-from packaging.version import Version
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
 from torch.testing._internal.common_utils import parametrize, run_tests, TestCase
 
@@ -220,18 +219,8 @@ class TestIndexPutV2V(TestCase):
         self.assertEqual(masked_fill.call_count, 1)
         _eq(got, expected)
 
-    # Remove this test once the minimum supported PyTorch version is 2.15.
-    # test_prefix_index_broadcast_value covers whole-row V2V writes.
-    # test_mask_with_device_values covers boolean masks with per-element writes.
-    @pytest.mark.skipif(
-        Version(torch.__version__) >= Version("2.15.0"),
-        reason=(
-            "PyTorch dispatches Python scalar mask assignment directly to masked_fill_ (pytorch/pytorch#188330). "
-            "The [4, 1] broadcast mask triggers an align CPU fallback and fails the zero-fallback assertion."
-        ),
-    )
-    def test_row_mask_with_device_scalar_writes_rows(self):
-        """masked_fill falls back for a broadcast mask, so a row mask writes rows."""
+    def test_row_mask_with_device_scalar_goes_to_masked_fill(self):
+        """A row mask broadcasts to ``[4, 1]``; it is still one masked_fill."""
         self_cpu = _arange((4, 64), torch.float16)
         mask = torch.tensor([True, False, True, True])
         expected = self_cpu.clone()
@@ -242,7 +231,9 @@ class TestIndexPutV2V(TestCase):
         def setitem():
             got[mask_d] = 0.0
 
-        self.assertEqual(_fallbacks(setitem, ops=(_OP, "masked_fill")), 0)
+        with mock.patch.object(register_ops, "masked_fill_rbln", wraps=register_ops.masked_fill_rbln) as masked_fill:
+            self.assertEqual(_fallbacks(setitem, ops=(_OP, "masked_fill")), 0)
+        self.assertEqual(masked_fill.call_count, 1)
         _eq(got, expected)
 
     def test_mask_with_device_values(self):

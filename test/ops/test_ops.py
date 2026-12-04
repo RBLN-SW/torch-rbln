@@ -290,6 +290,7 @@ _FP32_NONCONTIG_DEVICE_OPS = {
     ("addmm", "decomposed"),
     ("div", "no_rounding_mode"),
     ("log", ""),
+    ("masked_fill", ""),
     ("mul", ""),
     ("neg", ""),
     ("nn.functional.linear", ""),
