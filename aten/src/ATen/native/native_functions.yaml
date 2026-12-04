@@ -175,13 +175,6 @@
     PrivateUse1: log_out_rbln
   tags: pointwise
 
-# TODO: sum.IntList_out causes backward test failures; enable after verification.
-# - func: sum.IntList_out(Tensor self, int[1]? dim, bool keepdim=False, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)
-#   structured: True
-#   device_check: NoCheck   # TensorIterator
-#   dispatch:
-#     PrivateUse1: sum_intlist_out_rbln
-
 - func: floor.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
   device_check: NoCheck   # TensorIterator
   structured: True

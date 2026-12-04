@@ -648,7 +648,7 @@ class TestCommon(TestCase):
             atol = 1
         elif op.name == "_refs.floor" or op.name == "_refs.ceil":
             atol = 1
-        elif op.name in ("_refs.rsqrt", "rsqrt", "_refs.sqrt", "sqrt"):
+        elif op.name in ("_refs.rsqrt", "rsqrt", "sqrt"):
             ignore_inf_nan = True
         elif op.name == "_refs.log" or op.name == "log":
             ignore_inf_nan = True

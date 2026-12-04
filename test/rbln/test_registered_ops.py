@@ -646,6 +646,22 @@ class TestRegisteredPythonOps(TestCase):
         self.assertEqual(result.dtype, expected.dtype)
 
     @dtypes(*SUPPORTED_DTYPES)
+    def test_empty_reduction(self, dtype):
+        """Empty sum gives 0 and empty mean gives NaN, with upstream's shape and dim errors"""
+        x = torch.empty((0, 64), dtype=dtype, device=self.rbln_device)
+        for op in (torch.sum, torch.mean):
+            for kwargs in ({}, {"dim": 0}, {"dim": [0], "keepdim": True}):
+                result = op(x, **kwargs)
+                expected = op(x.cpu(), **kwargs)
+                self.assertEqual(result.device, self.rbln_device)
+                self.assertEqual(result.cpu(), expected, equal_nan=True)
+            with self.assertRaises(IndexError):
+                op(x, dim=2)
+        out = torch.full((64,), 7.0, dtype=dtype, device=self.rbln_device)
+        torch.sum(x, dim=0, out=out)
+        self.assertEqual(out.cpu(), torch.zeros(64, dtype=dtype))
+
+    @dtypes(*SUPPORTED_DTYPES)
     @parametrize("n,m,p", [(10, 20, 30), (5, 10, 15), (1, 10, 1)])
     def test_mm(self, dtype, n, m, p):
         """Test mm op with various matrix sizes
@@ -779,11 +795,12 @@ class TestRegisteredPythonOps(TestCase):
 
     @dtypes(*SUPPORTED_DTYPES)
     @parametrize("shape", TEST_SHAPES_SUBSET)
-    def test_exp(self, dtype, shape):
-        """Test exp op with various shapes"""
+    @parametrize("op", [torch.exp, torch.tanh, torch.relu], name_fn=lambda op: op.__name__)
+    def test_unary(self, dtype, shape, op):
+        """Test exp, tanh and relu with various shapes"""
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
-        result = torch.exp(x)
-        expected = torch.exp(x.cpu())
+        result = op(x)
+        expected = op(x.cpu())
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
         self.assertEqual(result.dtype, expected.dtype)
@@ -795,28 +812,6 @@ class TestRegisteredPythonOps(TestCase):
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device).abs() + 0.1
         result = torch.sqrt(x)
         expected = torch.sqrt(x.cpu())
-        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
-        self.assertEqual(result.device, self.rbln_device)
-        self.assertEqual(result.dtype, expected.dtype)
-
-    @dtypes(*SUPPORTED_DTYPES)
-    @parametrize("shape", TEST_SHAPES_SUBSET)
-    def test_tanh(self, dtype, shape):
-        """Test tanh op with various shapes"""
-        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
-        result = torch.tanh(x)
-        expected = torch.tanh(x.cpu())
-        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
-        self.assertEqual(result.device, self.rbln_device)
-        self.assertEqual(result.dtype, expected.dtype)
-
-    @dtypes(*SUPPORTED_DTYPES)
-    @parametrize("shape", TEST_SHAPES_SUBSET)
-    def test_relu(self, dtype, shape):
-        """Test relu op with various shapes"""
-        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
-        result = torch.relu(x)
-        expected = torch.relu(x.cpu())
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
         self.assertEqual(result.dtype, expected.dtype)
