@@ -77,7 +77,8 @@ def wait_for_run(token: str, run_id: int, run_url: str) -> str:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    test_build = f"py{os.environ['TORCH_RBLN_PYTHON_VERSION']}-x86_64-Release"
+    python_version = os.environ["TORCH_RBLN_PYTHON_VERSION"]
+    test_build = f"py{python_version}-x86_64-Release"
     wheel_step = f"build-wheel-{test_build}-nightly-torch"
     # The agent omits artifacts from earlier attempts of a retried job.
     with tempfile.TemporaryDirectory() as directory:
@@ -90,6 +91,8 @@ def main() -> None:
         msg = "The nightly wheel job did not provide a valid PyTorch commit SHA."
         raise SystemExit(msg)
     conclusion = nightly_conclusion(wheel_step, test_build)
+    # The HUD column and part of the row key; a new name starts a new column.
+    job_name = f"linux-x86_64-py{python_version}-rbln-cr13 / test (core)"
     token = os.environ.get("GH_TOKEN")
     if not token:
         msg = "The nightly reporting job requires GH_TOKEN with Actions write permission."
@@ -100,12 +103,12 @@ def main() -> None:
         "workflows/report-nightly-crcr.yml/dispatches",
         {
             "ref": "main",
-            "inputs": {"pytorch-sha": torch_sha, "conclusion": conclusion},
+            "inputs": {"pytorch-sha": torch_sha, "conclusion": conclusion, "job-name": job_name},
             "return_run_details": True,
         },
     )
     run_url = dispatch["html_url"]
-    log.info("Dispatched the nightly CRCR report for PyTorch %s (%s): %s", torch_sha, conclusion, run_url)
+    log.info("Dispatched the nightly CRCR report %r for PyTorch %s (%s): %s", job_name, torch_sha, conclusion, run_url)
     run_conclusion = wait_for_run(token, dispatch["workflow_run_id"], run_url)
     if run_conclusion != "success":
         msg = f"The nightly report workflow {run_url} finished with {run_conclusion}."

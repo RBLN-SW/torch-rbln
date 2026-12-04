@@ -15,6 +15,10 @@ name: Report nightly torch test to PyTorch CRCR
         options:
           - success
           - failure
+      job-name:
+        description: Tested configuration, the column name on the PyTorch HUD
+        required: true
+        type: string
 
 permissions: {}
 
@@ -33,6 +37,7 @@ jobs:
         env:
           PYTORCH_SHA: ${{ inputs.pytorch-sha }}
           CONCLUSION: ${{ inputs.conclusion }}
+          JOB_NAME: ${{ inputs.job-name }}
         run: |
           if [[ ! "${PYTORCH_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
             echo 'Expected a full PyTorch commit SHA.' >&2
@@ -40,6 +45,11 @@ jobs:
           fi
           if [[ ! "${CONCLUSION}" =~ ^(success|failure)$ ]]; then
             echo 'Expected a success or failure conclusion.' >&2
+            exit 1
+          fi
+          job_name_pattern='^[A-Za-z0-9_.-]+ / [a-z]+ \([a-z]+\)$'
+          if [[ ! "${JOB_NAME}" =~ ${job_name_pattern} ]]; then
+            echo 'Expected a "<environment> / <job> (<config>)" job name.' >&2
             exit 1
           fi
 
@@ -58,3 +68,4 @@ jobs:
           status: completed
           conclusion: ${{ inputs.conclusion }}
           delivery-id: ${{ inputs.pytorch-sha }}
+          job-name: ${{ inputs.job-name }}
