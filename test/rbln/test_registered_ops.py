@@ -289,26 +289,6 @@ class TestRegisteredFallbackOps(TestCase):
     rbln_device = torch.device("rbln:0")
 
     @dtypes(*SUPPORTED_DTYPES)
-    @parametrize(
-        "shape,dim",
-        [
-            ((3, 4), [0, 1]),
-            ((10, 20), [1]),
-            ((2, 3, 4), [0, 2]),
-            ((5, 10, 15), [0, 1, 2]),
-            ((10,), None),  # sum all elements
-        ],
-    )
-    def test_sum(self, dtype, shape, dim):
-        """Test sum fallback op with various shapes"""
-        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
-        result = x.sum(dim=dim) if dim is not None else x.sum()
-        expected = x.cpu().sum(dim=dim) if dim is not None else x.cpu().sum()
-        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
-        self.assertEqual(result.device, self.rbln_device)
-        self.assertEqual(result.dtype, expected.dtype)
-
-    @dtypes(*SUPPORTED_DTYPES)
     @parametrize("shape", TEST_SHAPES_SUBSET)
     def test_clamp_tensor(self, dtype, shape):
         """Test clamp fallback op with various shapes"""
@@ -411,17 +391,6 @@ class TestRegisteredFallbackOps(TestCase):
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
         result = torch.sin(x)
         expected = torch.sin(x.cpu())
-        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
-        self.assertEqual(result.device, self.rbln_device)
-        self.assertEqual(result.dtype, expected.dtype)
-
-    @dtypes(*SUPPORTED_DTYPES)
-    @parametrize("shape", TEST_SHAPES_SUBSET)
-    def test_exp(self, dtype, shape):
-        """Test exp fallback op with various shapes"""
-        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
-        result = torch.exp(x)
-        expected = torch.exp(x.cpu())
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
         self.assertEqual(result.dtype, expected.dtype)
@@ -657,6 +626,26 @@ class TestRegisteredPythonOps(TestCase):
         self.assertEqual(result.dtype, expected.dtype)
 
     @dtypes(*SUPPORTED_DTYPES)
+    @parametrize(
+        "shape,dim",
+        [
+            ((3, 4), [0, 1]),
+            ((10, 20), [1]),
+            ((2, 3, 4), [0, 2]),
+            ((5, 10, 15), [0, 1, 2]),
+            ((10,), None),  # sum all elements
+        ],
+    )
+    def test_sum(self, dtype, shape, dim):
+        """Test sum op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        result = x.sum(dim=dim) if dim is not None else x.sum()
+        expected = x.cpu().sum(dim=dim) if dim is not None else x.cpu().sum()
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
     @parametrize("n,m,p", [(10, 20, 30), (5, 10, 15), (1, 10, 1)])
     def test_mm(self, dtype, n, m, p):
         """Test mm op with various matrix sizes
@@ -784,6 +773,62 @@ class TestRegisteredPythonOps(TestCase):
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device).abs() + 0.1
         result = torch.rsqrt(x)
         expected = torch.rsqrt(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    def test_exp(self, dtype, shape):
+        """Test exp op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        result = torch.exp(x)
+        expected = torch.exp(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    def test_sqrt(self, dtype, shape):
+        """Test sqrt op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device).abs() + 0.1
+        result = torch.sqrt(x)
+        expected = torch.sqrt(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    def test_tanh(self, dtype, shape):
+        """Test tanh op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        result = torch.tanh(x)
+        expected = torch.tanh(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    def test_relu(self, dtype, shape):
+        """Test relu op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        result = torch.relu(x)
+        expected = torch.relu(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    @parametrize("approximate", ["none", "tanh"])
+    def test_gelu(self, dtype, shape, approximate):
+        """Test gelu op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        result = torch.nn.functional.gelu(x, approximate=approximate)
+        expected = torch.nn.functional.gelu(x.cpu(), approximate=approximate)
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
         self.assertEqual(result.dtype, expected.dtype)

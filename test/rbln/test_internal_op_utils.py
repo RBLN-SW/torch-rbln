@@ -145,18 +145,23 @@ class TestInternalOpUtils(TestCase):
     # =========================================================================
 
     def test_handle_empty_reduction_default(self):
-        t = torch.randn((2, 3), device="rbln")
-        # no dim, keepdim False -> scalar
-        out, _ = handle_empty_reduction(t)
+        t = torch.empty((0, 3), device="rbln")
+        out, _ = handle_empty_reduction(torch.sum, t)
         self.assertEqual(out.shape, torch.Size([]))
-        # dtype and device preserved
         self.assertEqual(out.dtype, t.dtype)
         self.assertEqual(out.device, t.device)
 
     def test_handle_empty_reduction_keepdim(self):
-        t = torch.randn((2, 3, 4), device="rbln")
-        out, _ = handle_empty_reduction(t, dim=1, keepdim=True)
+        t = torch.empty((2, 0, 4), device="rbln")
+        out, _ = handle_empty_reduction(torch.sum, t, dim=1, keepdim=True)
         self.assertEqual(out.shape, torch.Size([2, 1, 4]))
+
+    def test_handle_empty_reduction_identity(self):
+        t = torch.empty((0, 64), dtype=torch.float16, device="rbln")
+        out, _ = handle_empty_reduction(torch.sum, t, dim=0)
+        self.assertEqual(out.cpu(), torch.zeros(64, dtype=torch.float16))
+        out, _ = handle_empty_reduction(torch.mean, t)
+        self.assertTrue(out.cpu().isnan().item())
 
     def test_handle_empty_mm(self):
         t1 = torch.randn((2, 5), device="rbln")

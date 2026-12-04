@@ -93,6 +93,10 @@ class OpCategories:
         "log.out",
         "floor.out",
         "sigmoid.out",
+        "exp.out",
+        "sqrt.out",
+        "tanh.out",
+        "relu",
     }
     # Bool output — checks are on inputs, so pointwise pre-check still applies.
     SHIM_COMPARE: ClassVar[set[str]] = {
@@ -122,6 +126,7 @@ class OpCategories:
     # correctly.
     SHIM_REDUCTION: ClassVar[set[str]] = {
         "mean.out",
+        "sum.IntList_out",
         "max.unary_out",
         "min.unary_out",
     }
@@ -166,6 +171,7 @@ class OpCategories:
     ALIGN_EXEMPT_OPS: ClassVar[set[str]] = (
         {"add", "sub", "mul", "div", "where", "masked_fill"}
         | {"neg", "abs", "ceil", "clamp", "floor", "log", "rsqrt", "sigmoid", "silu"}
+        | {"exp", "sqrt", "tanh", "gelu", "relu", "sum"}
         | {name.split(".")[0] for name in SHIM_MATMUL}
     )
 
