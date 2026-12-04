@@ -375,6 +375,8 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
   m.impl(
       "sin.out", torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());
   m.impl(
+      "exp.out", torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());
+  m.impl(
       "fmod.Tensor_out",
       torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());
   m.impl(

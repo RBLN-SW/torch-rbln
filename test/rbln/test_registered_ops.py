@@ -396,6 +396,17 @@ class TestRegisteredFallbackOps(TestCase):
         self.assertEqual(result.dtype, expected.dtype)
 
     @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    def test_exp(self, dtype, shape):
+        """Test exp fallback op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        result = torch.exp(x)
+        expected = torch.exp(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
     def test_all(self, dtype):
         """Test all fallback op with various shapes"""
         test_cases = [
@@ -650,7 +661,7 @@ class TestRegisteredPythonOps(TestCase):
     def test_sum_of_device_result(self, dtype, shape):
         """A full sum of a device op's output covers only the logical elements"""
         x = torch.randn(shape, dtype=dtype)
-        for op in (lambda t: t + 1, torch.exp, torch.sigmoid):
+        for op in (lambda t: t + 1, torch.sigmoid):
             result = op(x.to(self.rbln_device)).sum()
             expected = op(x).sum()
             self.assertEqual(result.cpu(), expected, atol=ATOL, rtol=RTOL)
@@ -805,9 +816,9 @@ class TestRegisteredPythonOps(TestCase):
 
     @dtypes(*SUPPORTED_DTYPES)
     @parametrize("shape", TEST_SHAPES_SUBSET)
-    @parametrize("op", [torch.exp, torch.tanh, torch.relu], name_fn=lambda op: op.__name__)
+    @parametrize("op", [torch.tanh, torch.relu], name_fn=lambda op: op.__name__)
     def test_unary(self, dtype, shape, op):
-        """Test exp, tanh and relu with various shapes"""
+        """Test tanh and relu with various shapes"""
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
         result = op(x)
         expected = op(x.cpu())

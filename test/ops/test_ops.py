@@ -710,7 +710,6 @@ class TestCommon(TestCase):
             ("log", ""),
             ("rsqrt", ""),
             ("sqrt", ""),
-            ("exp", ""),
             ("nn.functional.relu", ""),
             ("nn.functional.silu", ""),
         }

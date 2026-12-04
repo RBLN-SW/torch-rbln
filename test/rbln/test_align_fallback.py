@@ -115,7 +115,6 @@ _EXEMPT_EXPRS = [
     ("rsqrt", "torch.rsqrt(p)"),
     ("sigmoid", "torch.sigmoid(a)"),
     ("silu", "torch.nn.functional.silu(a)"),
-    ("exp", "torch.exp(a)"),
     ("sqrt", "torch.sqrt(p)"),
     ("tanh", "torch.tanh(a)"),
     ("gelu", "torch.nn.functional.gelu(a)"),

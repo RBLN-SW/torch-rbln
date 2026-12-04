@@ -275,14 +275,6 @@
     PrivateUse1: sigmoid_out_rbln
   tags: pointwise
 
-- func: exp.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
-  device_check: NoCheck   # TensorIterator
-  structured: True
-  structured_inherits: TensorIteratorBase
-  dispatch:
-    PrivateUse1: exp_out_rbln
-  tags: pointwise
-
 - func: sqrt.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
   device_check: NoCheck   # TensorIterator
   structured: True
