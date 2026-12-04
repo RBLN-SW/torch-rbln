@@ -98,7 +98,7 @@ if [[ -z "${torch_version}" ]]; then
 fi
 echo "Resolved ${requirement} to ${torch_version}"
 
-if [[ "${CRCR_NIGHTLY_ENABLED:-false}" == "true" && "${BUILDKITE_BRANCH:-}" == "main" ]]; then
+if [[ "${CRCR_NIGHTLY_ENABLED:-false}" == "true" && "${BUILDKITE_BRANCH:-}" =~ ^(main|test/crcr-nightly-report-failure)$ ]]; then
   echo "--- Recording PyTorch commit for CRCR reporting"
   if ! record_crcr_pytorch_sha "${torch_version}" "${index_url}"; then
     echo "Could not record the PyTorch commit for CRCR reporting." >&2

@@ -129,7 +129,7 @@ def main() -> None:
         "POST",
         "workflows/report-nightly-crcr.yml/dispatches",
         {
-            "ref": "main",
+            "ref": os.environ["BUILDKITE_BRANCH"],
             "inputs": inputs,
             "return_run_details": True,
         },

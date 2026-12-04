@@ -62,7 +62,9 @@ steps:
   - label: Report nightly result to PyTorch CRCR
     key: report-nightly-crcr
     if: >-
-      build.branch == "main" && "${CRCR_NIGHTLY_ENABLED:-false}" == "true"
+      (build.branch == "main" ||
+      build.branch == "test/crcr-nightly-report-failure") &&
+      "${CRCR_NIGHTLY_ENABLED:-false}" == "true"
     command: |
       uv run --no-project --no-config python \
         .buildkite/scripts/dispatch-nightly-crcr.py

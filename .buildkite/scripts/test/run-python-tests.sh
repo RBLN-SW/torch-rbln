@@ -237,7 +237,7 @@ fi
 # The nightly CRCR report reads the test counts from these files.
 serial_junit=()
 parallel_junit=()
-if [[ "${CRCR_NIGHTLY_ENABLED:-false}" == "true" && "${BUILDKITE_BRANCH:-}" == "main" ]]; then
+if [[ "${CRCR_NIGHTLY_ENABLED:-false}" == "true" && "${BUILDKITE_BRANCH:-}" =~ ^(main|test/crcr-nightly-report-failure)$ ]]; then
   serial_junit=(--junit-xml=test-reports/junit-serial.xml)
   parallel_junit=(--junit-xml=test-reports/junit-parallel.xml)
 fi

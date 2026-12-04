@@ -31,7 +31,8 @@ jobs:
   report:
     if: >-
       github.repository == 'RBLN-SW/torch-rbln' &&
-      github.ref == 'refs/heads/main'
+      (github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/test/crcr-nightly-report-failure')
     runs-on: rbln-sw-k8s-general
     timeout-minutes: 5
     permissions:
