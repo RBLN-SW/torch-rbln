@@ -1998,7 +1998,7 @@ def compile_and_run_view_aware(
     if result_tensor is None:
         result_tensor = external_result
     # The C++ key has no held view, so a held-view variant stays on this path.
-    if not has_views and not moved_cpu_scalars and held_key is None:
+    if not has_views and not moved_cpu_scalars and held_key is None and not entry.evicted:
         # install_pending empties the list it is given; the entry keeps its own. An
         # unaligned call got here only because `align` is disabled: mark its entry,
         # so the C++ hit path skips it once the alignment fallback is on again.
