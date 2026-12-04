@@ -98,7 +98,7 @@ class CompiledOp:
     how a call's tensors map onto the graph's inputs once that is known.
     """
 
-    __slots__ = ("compiled", "copy_fallback_warned", "input_order", "out_shape", "runtime_holder")
+    __slots__ = ("compiled", "copy_fallback_warned", "evicted", "input_order", "out_shape", "runtime_holder")
 
     def __init__(self, compiled: Any, runtime_holder: list):
         self.compiled = compiled
@@ -106,6 +106,9 @@ class CompiledOp:
         self.input_order: tuple[int, ...] | None = None
         self.out_shape: torch.Size | None = None
         self.copy_fallback_warned = False
+        # Dropped from the cache; its runtimes stay out of the warm cache, which
+        # the next reset would not flush.
+        self.evicted = False
 
     def runtime(self) -> Any:
         """The one ``DynamoRuntime`` behind ``compiled``, or ``None``.
@@ -173,4 +176,6 @@ def compile_rbln_cached_entry(
 
 def clear_rbln_compile_cache() -> None:
     with _compiled_op_cache_lock:
+        for entry in _compiled_op_cache.values():
+            entry.evicted = True
         _compiled_op_cache.clear()

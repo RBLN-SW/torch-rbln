@@ -14,6 +14,8 @@ set -euo pipefail
 package="torch-rbln"
 head_branch="update-torch-rbln"
 base_branch="dev"
+# Assigned when the pull request is opened, which is as a draft.
+assignees=(rebel-huijong rebel-minkyu)
 
 if [[ $# -ne 1 ]]; then
   echo "update-torch-rbln-pins.sh takes one argument, the repository: $*" >&2
@@ -40,7 +42,7 @@ case "${target_repo}" in
     # TORCH_RBLN: "0.12.1a1"
     pin_pattern='^(  TORCH_RBLN: ")([^"]+)(")$'
     proposed_files=("${pin_file}")
-    title_prefix="update(ci): update TORCH_RBLN version to "
+    title_prefix="update: update TORCH_RBLN version to "
     ;;
   *)
     echo "Unknown repository: ${target_repo}" >&2
@@ -111,24 +113,22 @@ else
   )"
 fi
 echo "Current pin: ${current}"
-if [[ "${target}" == "${current}" ]]; then
-  echo "Already pinned to ${target}; nothing to do"
-  exit 0
-fi
 is_later="$(
   .buildkite/scripts/compare_versions.py \
     --candidate "${target}" \
     --baseline "${current}"
 )"
 if [[ "${is_later}" != "true" ]]; then
-  echo "${target} is not newer than the current pin ${current}; nothing to do"
+  echo "The current pin ${current} is not older than ${target}; nothing to do"
   exit 0
 fi
 
 echo "--- Pinning ${package} to ${target}"
-pin="${target}"
-if [[ "${target_repo}" == "vllm-rbln" ]]; then
-  pin=""
+# The text that replaces the pin in pin_file, or nothing to leave it as it is.
+pin=""
+if [[ "${target_repo}" == "rebel-compiler" ]]; then
+  pin="${target}"
+else
   admitted="$(
     .buildkite/scripts/project_pin.py \
       --project "${checkout_dir}" \
@@ -155,21 +155,45 @@ fi
 if [[ "${target_repo}" == "vllm-rbln" ]]; then
   # Only torch-rbln and what its new version needs may move. The range also
   # admits the development builds on the nightly index, so name the version.
-  (
-    cd "${checkout_dir}"
-    uv lock \
+  #
+  # vllm-rbln may require a later uv than the image has, so the lock runs with
+  # a uv its required-version admits. The uv that starts it runs here, outside
+  # the checkout, where that requirement does not apply.
+  uv_requirement="$(
+    .buildkite/scripts/project_pin.py \
+      --project "${checkout_dir}" \
+      --package "${package}" \
+      uv-requirement
+  )"
+  uv tool run \
+    --from "${uv_requirement}" \
+    uv \
+      --directory "${checkout_dir}" \
+      lock \
       --upgrade-package "${package}==${target}"
-  )
 fi
+# The log takes a line that starts with --- or +++ as a group header, even
+# after a color escape, so the diff leaves out its ---/+++ file headers. The
+# "diff --git" line before them still names the file.
 git \
   -C "${checkout_dir}" \
   --no-pager \
-  diff
+  diff \
+  --color=always \
+  | awk '
+    { plain = $0; gsub(/\033\[[0-9;]*m/, "", plain) }
+    plain ~ /^diff --git / { header = 1 }
+    plain ~ /^@@ / { header = 0 }
+    !(header && plain ~ /^(---|\+\+\+) /)
+  '
 
 echo "--- Proposing ${target}"
-file_options=()
+proposal_options=()
 for file in "${proposed_files[@]}"; do
-  file_options+=(--file "${file}")
+  proposal_options+=(--file "${file}")
+done
+for assignee in "${assignees[@]}"; do
+  proposal_options+=(--assignee "${assignee}")
 done
 .buildkite/scripts/propose_dependency_update.py \
   --package "${package}" \
@@ -177,5 +201,6 @@ done
   --head-branch "${head_branch}" \
   --base-branch "${base_branch}" \
   --repo-dir "${checkout_dir}" \
-  "${file_options[@]}" \
+  "${proposal_options[@]}" \
+  --draft \
   --title "${title_prefix}${target}"

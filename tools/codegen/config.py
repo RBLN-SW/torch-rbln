@@ -164,7 +164,7 @@ class OpCategories:
     # Shim ops whose unaligned device inputs the compiler pads itself, so the Python
     # path skips the 64-element alignment fallback for them.
     ALIGN_EXEMPT_OPS: ClassVar[set[str]] = (
-        {"add", "sub", "mul", "div", "where"}
+        {"add", "sub", "mul", "div", "where", "masked_fill"}
         | {"neg", "abs", "ceil", "clamp", "floor", "log", "rsqrt", "sigmoid", "silu"}
         | {"maximum", "minimum"}
         | {name.split(".")[0] for name in SHIM_MATMUL}

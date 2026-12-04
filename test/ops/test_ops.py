@@ -293,6 +293,7 @@ _FP32_NONCONTIG_DEVICE_OPS = {
     ("div", "no_rounding_mode"),
     ("log", ""),
     *_BINARY_EXTREMA_OPS,
+    ("masked_fill", ""),
     ("mul", ""),
     ("neg", ""),
     ("nn.functional.linear", ""),

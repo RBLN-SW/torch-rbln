@@ -137,7 +137,8 @@ branches, and their pins are set by hand when those branches are cut.
 For each repository below whose pin is older than the target version, the
 pipeline force-pushes the pin update to the `update-torch-rbln` branch of that
 repository, dropping any change pushed there, and opens or updates its pull
-request against `dev`.
+request against `dev`. A pull request it opens is a draft, assigned to
+`rebel-huijong` and `rebel-minkyu`.
 
 | Repository       | Pin                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------- |
@@ -145,7 +146,10 @@ request against `dev`.
 | `rebel-compiler` | `TORCH_RBLN` in `.buildkite/pr.yml`, which also picks the tag its test suite comes from |
 
 The range of a new patch line admits it from its first development release, such
-as `>=0.12.2.dev0,<0.12.3`.
+as `>=0.12.2.dev0,<0.12.3`. `uv.lock` is locked with a uv that the
+`required-version` of `vllm-rbln` admits, which may be later than the one in the
+image. A step that opens or updates a pull request annotates the build with a
+link to it.
 
 | Variable                 | Default                              | Description                                                                                              |
 | ------------------------ | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -160,6 +164,19 @@ pin and runs the `core` Python test suite for RBLN-CR13.
 | --------------------------- | ---------- | --------------------------------------- |
 | `TORCH_RBLN_PYTHON_VERSION` | `3.12`     | The Python version                      |
 | `TORCH_RBLN_TORCH_VERSION`  | The latest | The nightly `torch` version to build on |
+
+The PyTorch CRCR integration of `torch-rbln` is at the L2 stage.
+Nightly reporting to the [PyTorch CRCR dashboard](https://hud.pytorch.org/crcr)
+is off by default. The reporting step uses the `GIT_PAT` secret, which needs
+`Actions: write` on `RBLN-SW/torch-rbln`. To enable reporting, set
+`CRCR_NIGHTLY_ENABLED=true` in the nightly pipeline's upload step environment.
+
+The report uses the PyTorch commit recorded in the selected wheel. It includes
+wheel build failures when that commit is available. Without a verified commit,
+the report step sends no result and fails. The report step also waits for the
+GitHub workflow that sends the result and fails if that workflow does not
+succeed. A reporting error fails the nightly build even when the build and tests
+pass.
 
 ## Agent queues
 
