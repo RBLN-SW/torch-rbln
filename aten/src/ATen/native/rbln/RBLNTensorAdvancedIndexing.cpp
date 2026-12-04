@@ -605,8 +605,7 @@ bool index_put_native(
 
   // `x[mask] = 0.0` passes a 0-D device value, which upstream's check, written
   // for a host scalar, turns away. Check the mask against a host stand-in and
-  // fill with the device value, but only for a mask shaped like `self`:
-  // masked_fill falls back to CPU for a broadcast mask, and v2v is faster.
+  // fill with the device value.
   const bool device_scalar = values_in.numel() == 1 &&
       values_in.device() == self.device() &&
       values_in.scalar_type() == self.scalar_type();
@@ -615,7 +614,7 @@ bool index_put_native(
       indices,
       device_scalar ? at::empty({}, values_in.options().device(at::kCPU))
                     : values_in);
-  if (use_masked_fill && (!device_scalar || mask.sizes() == self.sizes())) {
+  if (use_masked_fill) {
     if (device_scalar) {
       self.masked_fill_(mask, values_in.reshape({}));
     } else {
