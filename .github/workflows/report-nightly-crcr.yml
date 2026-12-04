@@ -19,6 +19,11 @@ name: Report nightly torch test to PyTorch CRCR
         description: Tested configuration, the column name on the PyTorch HUD
         required: true
         type: string
+      test-results:
+        description: Test counts as JSON, empty when no complete counts exist
+        required: false
+        default: ''
+        type: string
 
 permissions: {}
 
@@ -32,12 +37,13 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - name: Validate report inputs
+      - name: Validate and summarize report inputs
         shell: bash
         env:
           PYTORCH_SHA: ${{ inputs.pytorch-sha }}
           CONCLUSION: ${{ inputs.conclusion }}
           JOB_NAME: ${{ inputs.job-name }}
+          TEST_RESULTS: ${{ inputs.test-results }}
         run: |
           if [[ ! "${PYTORCH_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
             echo 'Expected a full PyTorch commit SHA.' >&2
@@ -52,6 +58,26 @@ jobs:
             echo 'Expected a "<environment> / <job> (<config>)" job name.' >&2
             exit 1
           fi
+          count='([0-9]+)'
+          results_pattern="^\{\"passed\":${count},\"failed\":${count},"
+          results_pattern+="\"skipped\":${count},\"total\":${count}\}$"
+          {
+            echo "### ${JOB_NAME}"
+            echo
+            echo "PyTorch commit \`${PYTORCH_SHA}\`: ${CONCLUSION}"
+            echo
+            if [[ "${TEST_RESULTS}" =~ ${results_pattern} ]]; then
+              echo '| Passed | Failed | Skipped | Total |'
+              echo '| --- | --- | --- | --- |'
+              echo "| ${BASH_REMATCH[1]} | ${BASH_REMATCH[2]}" \
+                "| ${BASH_REMATCH[3]} | ${BASH_REMATCH[4]} |"
+            elif [[ -z "${TEST_RESULTS}" ]]; then
+              echo 'The tests reported no complete counts.'
+            else
+              echo 'Expected test counts as compact JSON.' >&2
+              exit 1
+            fi
+          } >>"${GITHUB_STEP_SUMMARY}"
 
       # The callback action runs python3, which the runner image may lack.
       - name: Set up Python
@@ -69,3 +95,6 @@ jobs:
           conclusion: ${{ inputs.conclusion }}
           delivery-id: ${{ inputs.pytorch-sha }}
           job-name: ${{ inputs.job-name }}
+          test-results: ${{ inputs.test-results }}
+          # yamllint disable-line rule:line-length
+          artifact-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
