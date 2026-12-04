@@ -41,20 +41,30 @@ Each PyTorch RBLN release version matches the corresponding [RBLN SDK](https://d
 
 Versions are derived from Git tags using
 [`setuptools-scm`](https://setuptools-scm.readthedocs.io/). Tags use the format
-`v<major>.<minor>.<patch>` with an optional `rc<N>` (release candidate) or
-`.post<N>` (post-release) suffix:
+`v<major>.<minor>.<patch>` with an optional `a<N>` (alpha), `rc<N>` (release
+candidate), `.post<N>` (post-release), or `.dev0` (development start) suffix:
 
 | Source                     | Example tag         | Resulting version            |
 | -------------------------- | ------------------- | ---------------------------- |
+| On a development start     | `v0.10.0.dev0`      | `0.10.0.dev0`                |
+| On an alpha                | `v0.10.0a1`         | `0.10.0a1`                   |
 | On a release candidate     | `v0.10.0rc0`        | `0.10.0rc0`                  |
 | On a release tag           | `v0.10.0`           | `0.10.0`                     |
 | On a post-release          | `v0.10.0.post0`     | `0.10.0.post0`               |
+| 5 commits past a start     | `v0.10.0.dev0` + 5  | `0.10.0.dev5+g1a2b3c4`       |
+| 5 commits past an alpha    | `v0.10.0a1` + 5     | `0.10.0a2.dev5+g1a2b3c4`     |
 | 5 commits past a candidate | `v0.10.0rc0` + 5    | `0.10.0rc1.dev5+g1a2b3c4`    |
 | 5 commits past a release   | `v0.10.0` + 5       | `0.10.1.dev5+g1a2b3c4`       |
 | 5 commits past a post      | `v0.10.0.post0` + 5 | `0.10.0.post1.dev5+g1a2b3c4` |
 
 Development builds between tags carry a `.devN+g<sha>` suffix and sort below the
 release they anticipate.
+
+The first alpha of a version, such as `v0.10.0a0`, shares its commit with the
+`.dev0` tag of that version, which the release pipeline adds. On that commit
+setuptools-scm reads the `.dev0` tag, so the development builds that follow
+count from `.dev0`, and the release pipeline gives each wheel the version of its
+own tag.
 
 ## Release lifecycle
 
