@@ -2,7 +2,7 @@
 
 """torch.accelerator stream/event conformance for the RBLN backend.
 
-Ported from PyTorch's own accelerator test suite (pytorch v2.13.0
+Ported from PyTorch's own accelerator test suite (pytorch v2.14.0
 ``test/test_accelerator.py``). These cases are device-agnostic — they drive the
 generic ``torch.accelerator`` / ``torch.Stream`` / ``torch.Event`` API, which
 routes to whichever backend is the current accelerator. On an RBLN host that is
@@ -11,6 +11,8 @@ implementation exactly the way upstream exercises CUDA/XPU/MPS.
 
 Kept as close to the upstream bodies as possible so divergences are easy to spot.
 """
+
+import operator
 
 import pytest
 import torch
@@ -51,6 +53,24 @@ class TestAcceleratorStream(TestCase):
         other_device = torch.device("cpu")
         with self.assertRaisesRegex(ValueError, "doesn't match the current accelerator"):
             torch.accelerator.current_stream(other_device)
+
+    @pytest.mark.npu(count=1)
+    def test_stream_compare_with_non_stream(self):
+        # Comparing with a non-Stream must not blindly cast it to THPStream*
+        # and read garbage fields (#188033)
+        s1 = torch.Stream()
+        for other in (42, "hello", 3.14, None, object()):
+            self.assertFalse(s1 == other)
+            self.assertTrue(s1 != other)
+        self.assertTrue(s1 in [1, "a", s1])
+        s2 = torch.Stream()
+        for op in (operator.lt, operator.le, operator.gt, operator.ge):
+            with self.assertRaises(TypeError):
+                op(s1, s2)
+        sid, di, dt = s1.stream_id, s1.device_index, s1.device_type
+        same = torch.Stream(stream_id=sid, device_index=di, device_type=dt)
+        self.assertTrue(s1 == same)
+        self.assertFalse(s1 != same)
 
     @pytest.mark.npu(count=1)
     def test_stream_context_manager(self):

@@ -183,6 +183,28 @@ class TestInternalOpUtils(TestCase):
         self.assertEqual(out.shape, torch.Size([2, 0, 5]))
         self.assertEqual(shape, (2, 0, 5))
 
+    def test_handle_empty_linear_zero_in_features_returns_bias(self):
+        # input: [3, 4, 0], weight: [5, 0] -> output: [3, 4, 5], which is not empty:
+        # the matmul term is an empty sum, so every row is the bias.
+        inp = torch.empty((3, 4, 0), device="rbln", dtype=torch.float16)
+        weight = torch.empty((5, 0), device="rbln", dtype=torch.float16)
+        bias = torch.arange(1, 6, dtype=torch.float16).to("rbln")
+        out, shape = handle_empty_linear([inp, weight, bias])
+        self.assertEqual(shape, (3, 4, 5))
+        self.assertEqual(out.cpu(), bias.cpu().expand(3, 4, 5))
+
+    def test_linear_zero_in_features_backward_matches_cpu(self):
+        inp = torch.empty((3, 4, 0), dtype=torch.float16)
+        weight = torch.empty((5, 0), dtype=torch.float16)
+        bias = torch.arange(1, 6, dtype=torch.float16)
+
+        def grads(device):
+            leaves = [t.to(device).requires_grad_() for t in (inp, weight, bias)]
+            torch.nn.functional.linear(*leaves).sum().backward()
+            return [leaf.grad.cpu() for leaf in leaves]
+
+        self.assertEqual(grads("rbln"), grads("cpu"))
+
     def test_handle_empty_where(self):
         cond = torch.empty((4, 1), device="rbln", dtype=torch.bool)
         x = torch.full((4, 1), 7.5, device="rbln")
