@@ -171,7 +171,7 @@ class OpCategories:
     ALIGN_EXEMPT_OPS: ClassVar[set[str]] = (
         {"add", "sub", "mul", "div", "where", "masked_fill"}
         | {"neg", "abs", "ceil", "clamp", "floor", "log", "rsqrt", "sigmoid", "silu"}
-        | {"exp", "sqrt", "tanh", "gelu", "relu", "sum"}
+        | {"exp", "sqrt", "tanh", "gelu", "relu"}
         | {name.split(".")[0] for name in SHIM_MATMUL}
     )
 

@@ -646,6 +646,16 @@ class TestRegisteredPythonOps(TestCase):
         self.assertEqual(result.dtype, expected.dtype)
 
     @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", [(3, 5), (8, 100), (8, 128)])
+    def test_sum_of_device_result(self, dtype, shape):
+        """A full sum of a device op's output covers only the logical elements"""
+        x = torch.randn(shape, dtype=dtype)
+        for op in (lambda t: t + 1, torch.exp, torch.sigmoid):
+            result = op(x.to(self.rbln_device)).sum()
+            expected = op(x).sum()
+            self.assertEqual(result.cpu(), expected, atol=ATOL, rtol=RTOL)
+
+    @dtypes(*SUPPORTED_DTYPES)
     def test_empty_reduction(self, dtype):
         """Empty sum gives 0 and empty mean gives NaN, with upstream's shape and dim errors"""
         x = torch.empty((0, 64), dtype=dtype, device=self.rbln_device)
