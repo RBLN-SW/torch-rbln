@@ -1,5 +1,5 @@
 # Owner(s): ["module: unknown"]
-# This file is adapted from https://github.com/pytorch/pytorch/blob/v2.13.0/test/test_ops.py in upstream PyTorch.
+# This file is adapted from https://github.com/pytorch/pytorch/blob/v2.14.0/test/test_ops.py in upstream PyTorch.
 
 import contextlib
 import copy
@@ -27,10 +27,9 @@ from torch.testing._internal import composite_compliance, opinfo
 from torch.testing._internal.common_cuda import with_tf32_off
 from torch.testing._internal.common_device_type import (
     deviceCountAtLeast,
+    onlyAccelerator,
     onlyCPU,
-    onlyCUDA,
     onlyNativeDeviceTypesAnd,
-    onlyOn,
     OpDTypes,
     ops,
     skip,
@@ -59,6 +58,8 @@ from torch.testing._internal.common_methods_invocations import (
 from torch.testing._internal.common_utils import (
     clone_input_helper,
     first_sample,
+    getRocmVersion,
+    HardwareClassification,
     IS_CI,
     IS_FBCODE,
     is_iterable_of_tensors,
@@ -67,9 +68,11 @@ from torch.testing._internal.common_utils import (
     parametrize,
     run_tests,
     set_default_dtype,
+    skipIfMPS,
     skipIfTorchDynamo,
     skipIfTorchInductor,
     suppress_warnings,
+    TEST_WITH_ROCM,
     TEST_WITH_TORCHDYNAMO,
     TEST_WITH_TORCHINDUCTOR,
     TestCase,
@@ -138,7 +141,6 @@ meta_consistency_out_dtype_mismatch_xfails = {
     xfail("all"),
     xfail("amax"),
     xfail("amin"),
-    xfail("aminmax"),
     xfail("any"),
     xfail("bucketize"),
     xfail("conj_physical"),
@@ -168,6 +170,7 @@ meta_consistency_out_dtype_mismatch_xfails = {
     xfail("linalg.lu_factor"),
     xfail("linalg.lu_factor_ex"),
     xfail("linalg.lu_solve"),
+    xfail("linalg.polar"),
     xfail("linalg.qr"),
     xfail("linalg.slogdet"),
     xfail("linalg.solve"),
@@ -189,7 +192,6 @@ meta_consistency_out_dtype_mismatch_xfails = {
     xfail("nn.functional.softplus"),
     xfail("nn.functional.softshrink"),
     xfail("ormqr"),
-    xfail("qr"),
     xfail("renorm"),
     xfail("round"),
     xfail("round", "decimals_0"),
@@ -356,6 +358,7 @@ def _custom_float16_input_safe_mask(
 @unMarkDynamoStrictTest
 class TestCommon(TestCase):
     exact_dtype = True
+    hw_classification = HardwareClassification.ACCELERATOR
 
     # Verifies, on teardown, that no OpInfo is still using dynamic dtypes in CI
     @classmethod
@@ -377,21 +380,21 @@ class TestCommon(TestCase):
                 raise AssertionError(err_msg)
 
     # Validates that each OpInfo works correctly on different CUDA devices
-    @onlyOn(["cuda", "xpu"])
+    @onlyAccelerator
     @deviceCountAtLeast(2)
     @ops(op_db, allowed_dtypes=(torch.float32, torch.long))
     def test_multiple_devices(self, devices, dtype, op):
-        for cuda_device_str in devices:
-            cuda_device = torch.device(cuda_device_str)
+        for device_str in devices:
+            device = torch.device(device_str)
             # NOTE: only tests on first sample
-            samples = op.sample_inputs(cuda_device, dtype)
+            samples = op.sample_inputs(device, dtype)
             sample = first_sample(self, samples)
             result = op(sample.input, *sample.args, **sample.kwargs)
 
             if isinstance(result, torch.Tensor):
-                self.assertTrue(result.device == cuda_device)
+                self.assertTrue(result.device == device)
             elif is_iterable_of_tensors(result):
-                self.assertTrue(all(t.device == cuda_device for t in result))
+                self.assertTrue(all(t.device == device for t in result))
             else:
                 self.skipTest("Skipped! Only supports single tensor or iterable of tensor outputs.")
 
@@ -547,7 +550,7 @@ class TestCommon(TestCase):
 
                         self.assertTrue(
                             torch.Tag.reduction in overload.tags,
-                            f"{overload} should have reduction tag",
+                            lambda msg: f"{msg}\n{overload} should have reduction tag",
                         )
 
     @ops([op for op in op_db if has_reduction_tag(op)], dtypes=OpDTypes.none)
@@ -587,7 +590,7 @@ class TestCommon(TestCase):
                 self.assertEqual(
                     result.numel(),
                     expected_numel,
-                    f"{op.name} with dim={dim_val} should reduce numel by factor of {reduction_factor} "
+                    lambda msg: f"{msg}\n{op.name} with dim={dim_val} should reduce numel by factor of {reduction_factor} "
                     f"(input: {sample.input.numel()}, expected: {expected_numel}, got: {result.numel()})",
                 )
 
@@ -618,6 +621,8 @@ class TestCommon(TestCase):
                 self.compare_with_reference(op, op.ref, sample_input, exact_dtype=(dtype is not torch.long))
 
     # Tests that the cpu and gpu results are consistent
+    @onlyAccelerator
+    @skipIfMPS
     @suppress_warnings
     @ops(ops_and_refs, dtypes=OpDTypes.supported)
     def test_compare_cpu(self, device, dtype, op):
@@ -776,7 +781,7 @@ class TestCommon(TestCase):
             cpu_sample = sample.transform(to_cpu)
 
             with measure_cpu_fallbacks():  # the fallback report's window: the op under test only
-                cuda_results = op(sample.input, *sample.args, **sample.kwargs)
+                device_results = op(sample.input, *sample.args, **sample.kwargs)
             cpu_results = op(cpu_sample.input, *cpu_sample.args, **cpu_sample.kwargs)
 
             # output_process_fn_grad has a very unfortunate name
@@ -784,16 +789,16 @@ class TestCommon(TestCase):
             # that are not completely well-defined. Think svd and multiplying the singular vectors by -1.
             # CPU and CUDA implementations of the SVD can return valid SVDs that are different.
             # We use this function to compare them.
-            cuda_results = sample.output_process_fn_grad(cuda_results)
+            device_results = sample.output_process_fn_grad(device_results)
             cpu_results = cpu_sample.output_process_fn_grad(cpu_results)
 
             # Lower tolerance because we are running this as a `@slowTest`
             # Don't want the periodic tests to fail frequently
             if clamp_inf_fp16_safe:
-                # If cpu_results is not inf, but cuda_results is inf, inf is converted to
+                # If cpu_results is not inf, but device_results is inf, inf is converted to
                 # the max of fp16(65504) and compared.
-                mask = torch.isposinf(cuda_results) & ~torch.isinf(cpu_results.to("rbln"))
-                cuda_results = torch.where(mask, torch.full_like(cuda_results, 65504.0), cuda_results)
+                mask = torch.isposinf(device_results) & ~torch.isinf(cpu_results.to("rbln"))
+                device_results = torch.where(mask, torch.full_like(device_results, 65504.0), device_results)
             if ignore_inf_nan:
                 # Build input-side mask for fp16 div trunc/floor: positions
                 # where any fp16 operand is at the custom_float16 flush/saturate
@@ -809,7 +814,7 @@ class TestCommon(TestCase):
                         cpu_sample.input,
                         cpu_sample.args,
                         cpu_sample.kwargs,
-                        cuda_results.shape,
+                        device_results.shape,
                     )
                 if device_range_arith:
                     low, high = FP32_DEVICE_RANGE
@@ -817,13 +822,13 @@ class TestCommon(TestCase):
                         cpu_sample.input,
                         cpu_sample.args,
                         cpu_sample.kwargs,
-                        cuda_results.shape,
+                        device_results.shape,
                         low=low,
                         high=high,
                         dtype=dtype,
                     )
                 assert_equal_where_specials_match(
-                    cuda_results,
+                    device_results,
                     cpu_results,
                     atol=atol,
                     rtol=rtol,
@@ -832,7 +837,7 @@ class TestCommon(TestCase):
                     tolerate_boundary_mismatch=tolerate_boundary_mismatch,
                 )
             else:
-                self.assertEqual(cuda_results, cpu_results, atol=atol, rtol=rtol)
+                self.assertEqual(device_results, cpu_results, atol=atol, rtol=rtol)
 
     # Tests that experimental Python References can propagate shape, dtype,
     # and device metadata properly.
@@ -899,8 +904,11 @@ class TestCommon(TestCase):
                 continue
 
             if skip_bfloat and (
-                (isinstance(sample.input, torch.Tensor) and sample.input.dtype == torch.bfloat16)
-                or any(isinstance(arg, torch.Tensor) and arg.dtype == torch.bfloat16 for arg in sample.args)
+                (isinstance(sample.input, torch.Tensor) and sample.input.dtype in {torch.bfloat16, torch.bcomplex32})
+                or any(
+                    isinstance(arg, torch.Tensor) and arg.dtype in {torch.bfloat16, torch.bcomplex32}
+                    for arg in sample.args
+                )
             ):
                 continue
             with ctx():
@@ -1025,7 +1033,9 @@ class TestCommon(TestCase):
             )
         self._ref_test_helper(contextlib.nullcontext, device, dtype, op)
 
-    @onlyCUDA
+    @onlyAccelerator
+    @skipIfMPS
+    @skipXPU
     @ops(python_ref_db)
     @parametrize("executor", ["aten"])
     @skipIfTorchInductor("Takes too long for inductor")
@@ -1266,7 +1276,7 @@ class TestCommon(TestCase):
                 rtol = max(rtol, 0.1)
                 atol = max(atol, 0.1)
             for i, (t, n) in enumerate(zip(t_grads, n_grads)):
-                self.assertEqual(t, n, msg=msg.format(i), rtol=rtol, atol=atol)
+                self.assertEqual(t, n, msg=lambda _m: f"{_m}\n" + (msg.format(i)), rtol=rtol, atol=atol)
 
     # Separates one case from the following test_out because many ops don't properly implement the
     #   incorrectly sized out parameter warning properly yet
@@ -1870,11 +1880,20 @@ class TestCommon(TestCase):
             unittest.skip("Does not support complex32")
 
         for sample in op.sample_inputs(device, dtype):
+            # MPS doesn't support float64
+            if torch.float64 in (
+                *sample.args,
+                *sample.kwargs.values(),
+            ) and not op.supports_dtype(torch.float64, device):
+                continue
+
             actual = op(sample.input, *sample.args, **sample.kwargs)
             # sample.transform applies the lambda to torch.Tensor and torch.dtype.
             # However, we only want to apply it to Tensors with dtype `torch.complex32`..
             transformed_sample = sample.transform(
-                lambda x: x.to(torch.complex64) if isinstance(x, torch.Tensor) and x.dtype is torch.complex32 else x
+                lambda x: x.to(torch.complex64)
+                if isinstance(x, torch.Tensor) and x.dtype in (torch.complex32, torch.bcomplex32)
+                else x
             )
             expected = op(
                 transformed_sample.input,
@@ -1923,11 +1942,12 @@ class TestCommon(TestCase):
 
     # Validates that each OpInfo specifies its forward and backward dtypes
     #   correctly for CPU and CUDA devices
-    @skipXPU
     @skipMeta
     @onlyNativeDeviceTypesAnd(["hpu"])
     @ops(ops_and_refs, dtypes=OpDTypes.none)
     def test_dtypes(self, device, op):
+        if TEST_WITH_ROCM and getRocmVersion() >= (7, 14) and op.name == "sparse.sampled_addmm":
+            self.skipTest("stale sparse.sampled_addmm OpInfo dtypes on ROCm 7.14")
         # Check complex32 support only if the op claims.
         # TODO: Once the complex32 support is better, we should add check for complex32 unconditionally.
         device_type = torch.device(device).type
@@ -2195,10 +2215,42 @@ class TestCommon(TestCase):
 @pytest.mark.npu(count=1)
 @unMarkDynamoStrictTest
 class TestCompositeCompliance(TestCase):
+    hw_classification = HardwareClassification.ACCELERATOR
+
     # Checks if the operator (if it is composite) is written to support most
     # backends and Tensor subclasses. See "CompositeImplicitAutograd Compliance"
     # in aten/src/ATen/native/README.md for more details
     @unittest.skipIf(IS_FBCODE or IS_SANDCASTLE, "__torch_dispatch__ does not work in fbcode")
+    @skipOps(
+        {
+            xfail("item"),
+            xfail("narrow"),
+            xfail("nn.functional.gaussian_nll_loss"),
+            xfail("tensor_split"),
+            skip("empty"),
+            skip("empty_like"),
+            skip("empty_permuted"),
+            skip("empty_strided"),
+            skip("jiterator_2inputs_2outputs"),
+            skip("jiterator_4inputs_with_extra_args"),
+            skip("jiterator_binary"),
+            skip("jiterator_binary_return_by_ref"),
+            skip("jiterator_unary"),
+            skip("new_empty"),
+            skip("new_empty_strided"),
+            skip("nn.functional.embedding"),
+            skip("nn.functional.embedding_bag"),
+            skip("nn.functional.multi_head_attention_forward"),
+            skip("resize_"),
+            skip("resize_as_"),
+            skip("sparse.mm", variant_name="reduce"),
+            skip("sparse.sampled_addmm"),
+            skip("to_sparse"),
+            skip("bmm", variant_name="triton_optimized"),
+            skip("topk", variant_name="cutedsl_optimized"),
+            skip("topk", variant_name="cutedsl_optimized_deterministic"),
+        }
+    )
     @ops(op_db, allowed_dtypes=(torch.float16, torch.float))
     def test_operator(self, device, dtype, op):
         samples = op.sample_inputs(device, dtype, requires_grad=False)
@@ -2225,6 +2277,22 @@ class TestCompositeCompliance(TestCase):
             composite_compliance.check_all_permutations(op, args, kwargs, assert_equal_with_tol)
 
     @unittest.skipIf(IS_FBCODE or IS_SANDCASTLE, "__torch_dispatch__ does not work in fbcode")
+    @skipOps(
+        {
+            xfail("istft"),
+            xfail("narrow"),
+            xfail("nn.functional.gaussian_nll_loss"),
+            xfail("tensor_split"),
+            skip("normal", variant_name="number_mean"),
+            skip("sparse.mm", variant_name="reduce"),
+            skip("sparse.sampled_addmm"),
+            skip("to_sparse"),
+            skip("bmm", variant_name="triton_optimized"),
+            skip("topk", variant_name="cutedsl_optimized"),
+            skip("topk", variant_name="cutedsl_optimized_deterministic"),
+            skip("nn.functional.linear_cross_entropy", variant_name="chunked_none"),
+        }
+    )
     @ops([op for op in op_db if op.supports_autograd], allowed_dtypes=(torch.float16, torch.float))
     def test_backward(self, device, dtype, op):
         atol = 0.016
@@ -2288,6 +2356,19 @@ class TestCompositeCompliance(TestCase):
             )
 
     @unittest.skipIf(IS_FBCODE or IS_SANDCASTLE, "__torch_dispatch__ does not work in fbcode")
+    @skipOps(
+        {
+            xfail("narrow"),
+            xfail("nn.functional.gaussian_nll_loss"),
+            xfail("tensor_split"),
+            skip("nn.functional.max_unpool2d"),
+            skip("nn.functional.max_unpool3d"),
+            skip("nn.functional.multi_head_attention_forward"),
+            skip("bmm", variant_name="triton_optimized"),
+            skip("topk", variant_name="cutedsl_optimized"),
+            skip("topk", variant_name="cutedsl_optimized_deterministic"),
+        }
+    )
     @ops(op_db, allowed_dtypes=(torch.float16, torch.float))
     def test_forward_ad(self, device, dtype, op):
         if torch.float not in op.supported_backward_dtypes(device):
@@ -2348,6 +2429,13 @@ class TestCompositeCompliance(TestCase):
                 forward_ad_assert_equal,
             )
 
+    @skipOps(
+        {
+            skip("bmm", variant_name="triton_optimized"),
+            skip("topk", variant_name="cutedsl_optimized"),
+            skip("topk", variant_name="cutedsl_optimized_deterministic"),
+        }
+    )
     @ops(op_db, allowed_dtypes=(torch.float,))
     def test_cow_input(self, device, dtype, op):
         samples = op.sample_inputs(device, dtype, requires_grad=op.supports_autograd)
@@ -2374,7 +2462,9 @@ class TestCompositeCompliance(TestCase):
             if is_strided_tensor(arg):
                 self.assertTrue(
                     torch._C._is_cow_tensor(arg_raw),
-                    msg=(f"{arg_name} raw input should remain COW, but it unexpectedly materialized."),
+                    msg=(
+                        lambda msg: f"{msg}\n{arg_name} raw input should remain COW, but it unexpectedly materialized."
+                    ),
                 )
                 is_cow = torch._C._is_cow_tensor(arg)
 
@@ -2382,7 +2472,7 @@ class TestCompositeCompliance(TestCase):
                     self.assertTrue(
                         is_cow,
                         msg=(
-                            f"{arg_name} unexpectedly materializes. "
+                            lambda msg: f"{msg}\n{arg_name} unexpectedly materializes. "
                             f"Either set `supports_cow_input_no_materialize_{backward_or_forward}=False` "
                             "in this operation's OpInfo, add the arg to the OpInfo's "
                             f"`allow_cow_input_materialize_{backward_or_forward}` list, or change the "
@@ -2393,13 +2483,16 @@ class TestCompositeCompliance(TestCase):
                 if is_cow:
                     self.assertTrue(
                         torch.allclose(arg, arg_copy, rtol=0, atol=0, equal_nan=True),
-                        msg=(f"{arg_name} avoided materialization, but the operation mutated its data."),
+                        msg=(
+                            lambda msg: f"{msg}\n{arg_name} avoided materialization, "
+                            "but the operation mutated its data."
+                        ),
                     )
                 else:
                     self.assertTrue(
                         torch.allclose(arg_raw, arg_copy, rtol=0, atol=0, equal_nan=True),
                         msg=(
-                            f"{arg_name} materialized, which is allowed in this "
+                            lambda msg: f"{msg}\n{arg_name} materialized, which is allowed in this "
                             "case, but the COW input data was mutated, which is "
                             "not allowed."
                         ),
@@ -2503,6 +2596,13 @@ class TestCompositeCompliance(TestCase):
                             allow_list=op.allow_cow_input_materialize_backward,
                         )
 
+    @skipOps(
+        {
+            skip("bmm", variant_name="triton_optimized"),
+            skip("topk", variant_name="cutedsl_optimized"),
+            skip("topk", variant_name="cutedsl_optimized_deterministic"),
+        }
+    )
     @ops(op_db, allowed_dtypes=(torch.float16, torch.float))
     def test_view_replay(self, device, dtype, op):
         def _assert_match_metadata(a, b):
@@ -2544,6 +2644,8 @@ class TestCompositeCompliance(TestCase):
 @pytest.mark.npu(count=1)
 @unMarkDynamoStrictTest
 class TestMathBits(TestCase):
+    hw_classification = HardwareClassification.ACCELERATOR
+
     # Tests that
     # 1. The operator's output for physically conjugated/negated tensors and conjugate/negative view tensors
     # produces the same value
@@ -2747,7 +2849,8 @@ class _TestTagsMode(TorchDispatchMode):
 # Test to verify the correctness for tags in `tags.yaml`, also available for access through `torch.Tags`
 @unMarkDynamoStrictTest
 class TestTags(TestCase):
-    @onlyCPU
+    hw_classification = HardwareClassification.GENERIC
+
     @skipOps(
         {
             skip("sparse.sampled_addmm"),
@@ -2775,6 +2878,8 @@ class TestTags(TestCase):
 
 
 class TestSelfKwarg(TestCase):
+    hw_classification = HardwareClassification.GENERIC
+
     def test_self_kwargs(self):
         """Verify that we can call the aten ops with all kwargs even if the
         argument's name is "self"
@@ -2785,6 +2890,7 @@ class TestSelfKwarg(TestCase):
 
 @unMarkDynamoStrictTest
 class TestRefsOpsInfo(TestCase):
+    hw_classification = HardwareClassification.GENERIC
     import_paths = [
         "_refs",
         "_refs.special",
@@ -2956,12 +3062,15 @@ class TestRefsOpsInfo(TestCase):
             self.assertNotIn(
                 op,
                 self.ref_db_names,
-                msg=f"{op} is an in-place operation and should not have an OpInfo",
+                msg=lambda msg: f"{msg}\n{op} is an in-place operation and should not have an OpInfo",
             )
         else:
             # Intentionally don't use assertIn to avoid printing the
             # (very large) container
-            self.assertTrue(op in self.ref_db_names, msg=f"{op} not in ref_db_names")
+            self.assertTrue(
+                op in self.ref_db_names,
+                msg=lambda msg: f"{msg}\n{op} not in ref_db_names",
+            )
 
     @parametrize("op", ref_ops_names)
     def test_refs_are_in_decomp_table(self, op):
@@ -2974,13 +3083,13 @@ class TestRefsOpsInfo(TestCase):
             self.assertNotIn(
                 op_impl,
                 torch._decomp.decomposition_table.values(),
-                f"Unexpectedly found {op} in torch._decomp.decomposition_table.values()",
+                lambda msg: f"{msg}\nUnexpectedly found {op} in torch._decomp.decomposition_table.values()",
             )
         else:
             self.assertIn(
                 op_impl,
                 torch._decomp.decomposition_table.values(),
-                f"Did not find {op} in torch._decomp.decomposition_table.values()",
+                lambda msg: f"{msg}\nDid not find {op} in torch._decomp.decomposition_table.values()",
             )
 
 
@@ -3026,7 +3135,6 @@ fake_autocast_device_skips["cuda"] = {"linalg.pinv", "pinverse"}
 dynamic_output_op_tests = (
     "argwhere",
     "bincount",
-    "combinations",
     "linalg.lstsq",
     "masked_select",
     "nonzero",
@@ -3086,6 +3194,8 @@ fake_autocast_backward_xfails = {
 @pytest.mark.npu(count=1)
 @unMarkDynamoStrictTest
 class TestFakeTensor(TestCase):
+    hw_classification = HardwareClassification.ACCELERATOR
+
     def setUp(self):
         super().setUp()
         # Turn on FakeTensor caching and cross-checking for these tests:
@@ -3303,17 +3413,17 @@ class TestFakeTensor(TestCase):
             except torch._subclasses.fake_tensor.UnsupportedOperatorException:
                 pass
 
-    @onlyCUDA
+    @onlyAccelerator
     @ops([op for op in op_db if op.supports_autograd], allowed_dtypes=(torch.float,))
     @skipOps(fake_backward_xfails | {skip("sparse.sampled_addmm")})
     def test_fake_crossref_backward_no_amp(self, device, dtype, op):
         self._test_fake_crossref_helper(device, dtype, op, contextlib.nullcontext)
 
-    @onlyCUDA
+    @onlyAccelerator
     @ops([op for op in op_db if op.supports_autograd], allowed_dtypes=(torch.float,))
     @skipOps(fake_backward_xfails | fake_autocast_backward_xfails)
     def test_fake_crossref_backward_amp(self, device, dtype, op):
-        self._test_fake_crossref_helper(device, dtype, op, torch.cuda.amp.autocast)
+        self._test_fake_crossref_helper(device, dtype, op, partial(torch.amp.autocast, device_type=device))
 
     @ops([op for op in ops_and_refs if op.is_factory_function])
     def test_strided_layout(self, device, dtype, op):
@@ -3327,6 +3437,8 @@ class TestFakeTensor(TestCase):
 
 @pytest.mark.npu(count=1)
 class TestForwardADWithScalars(TestCase):
+    hw_classification = HardwareClassification.ACCELERATOR
+
     @ops(
         [op for op in op_db if op.name in ["mul", "add", "div"]],
         allowed_dtypes=(torch.float32,),
@@ -3351,12 +3463,20 @@ class TestForwardADWithScalars(TestCase):
             if op.supports_rhs_python_scalar:
                 result = op(dual0d, 2.0)
                 p, t = torch.autograd.forward_ad.unpack_dual(result)
-                self.assertEqual(p.dtype, t.dtype, f"{op.name} and scalar on RHS - dtype mismatch")
+                self.assertEqual(
+                    p.dtype,
+                    t.dtype,
+                    lambda msg: f"{msg}\n{op.name} and scalar on RHS - dtype mismatch",
+                )
             # Test with scalar on LHS
             if op.supports_one_python_scalar:
                 result = op(2.0, dual0d)
                 p, t = torch.autograd.forward_ad.unpack_dual(result)
-                self.assertEqual(p.dtype, t.dtype, f"{op.name} and scalar on LHS - dtype mismatch")
+                self.assertEqual(
+                    p.dtype,
+                    t.dtype,
+                    lambda msg: f"{msg}\n{op.name} and scalar on LHS - dtype mismatch",
+                )
 
 
 custom_instantiate_device_type_tests(TestCommon, globals(), only_for="privateuse1")
