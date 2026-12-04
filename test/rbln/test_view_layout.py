@@ -158,6 +158,21 @@ class TestViewLayout(TestCase):
         with self.assertRaisesRegex(RuntimeError, "rbln_set_device_alloc failed"):
             torch.rbln.set_device_alloc(base, _cut(base.shape, 2) if base.shape[2] >= 4 else [P(0, 0)])
 
+    def test_binding_another_view_on_the_same_areas_keeps_the_bytes(self):
+        base, _, swa_t, *_ = self._setup("other_axis", tag=False)
+        before = _device_areas(base)
+        torch.rbln.set_device_alloc(swa_t, _cut(swa_t.shape, CASES["other_axis"][3]))
+        for got, exp in zip(_device_areas(base), before, strict=True):
+            np.testing.assert_array_equal(got, exp)
+
+    def test_layout_copy_before_any_bind_is_rejected(self):
+        full_shape, full_axis, *_ = CASES["same_axis"]
+        base = torch.empty(full_shape, dtype=torch.bfloat16, device="rbln")
+        torch.rbln.mark_multi_view(base)
+        layout = torch.rbln.view_layout(torch.bfloat16, full_shape, _cut(full_shape, full_axis))
+        with self.assertRaisesRegex(RuntimeError, "no program has laid it out"):
+            torch.rbln.to_host(base[0:1], layout)
+
     def test_layout_must_match_the_storage_areas(self):
         base, *_ = self._setup("same_axis", tag=False)
         on_two = torch.rbln.view_layout(torch.bfloat16, base.shape, [P(0, c, ((2, 4 * c, 4 * c + 4),)) for c in range(2)])
