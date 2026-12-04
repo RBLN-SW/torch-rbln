@@ -62,8 +62,8 @@ def _two_chiplet_layout(n: int) -> str:
                     {"node_id": 0, "chiplet_id": 1, "size": half * 4},
                 ],
                 "tensor_transform": {
-                    "user_tensor_meta": {"dtype": 7, "shape": [n]},
-                    "physical_tensor_meta": {"dtype": 7, "shape": [n]},
+                    "user_tensor_meta": {"dtype": "float32", "shape": [n]},
+                    "physical_tensor_meta": {"dtype": "float32", "shape": [n]},
                     "op_replay": [
                         {
                             "src_elem_count": n,
@@ -117,11 +117,6 @@ class TestIpcValidation(TestCase):
     def test_export_rejects_cpu_tensor(self):
         with self.assertRaisesRegex(RuntimeError, "must be an RBLN tensor"):
             torch.rbln.ipc.export_tensor(torch.ones(4))
-
-    def test_export_rejects_non_exportable_tensor(self):
-        x = torch.arange(1024, dtype=torch.float32, device="rbln:0")
-        with self.assertRaisesRegex(RuntimeError, r"rbln_malloc_exportable.*torch\.rbln\.ipc\.empty_exportable"):
-            torch.rbln.ipc.export_tensor(x)
 
     def test_open_rejects_wrong_fd_count(self):
         with self.assertRaisesRegex(RuntimeError, "fd"):
@@ -185,6 +180,28 @@ class TestIpc(TestCase):
         index, values = _open_in_child(*torch.rbln.ipc.export_tensor(x), device=None)
         self.assertEqual(index, 0)
         self.assertEqual(values, list(range(1024)))
+
+    def test_cross_process_open_of_an_ordinary_tensor(self):
+        n = 1 << 19
+        torch.rbln.empty_cache()
+        x = torch.arange(n, dtype=torch.float32, device="rbln:0")
+        torch.rbln.synchronize()
+        index, values = _open_in_child(*torch.rbln.ipc.export_tensor(x), device=0)
+        self.assertEqual(index, 0)
+        self.assertEqual(values, list(range(n)))
+
+    def test_export_refuses_a_tensor_sharing_its_cached_memory(self):
+        torch.rbln.empty_cache()
+        x = torch.empty(16, dtype=torch.float32, device="rbln:0")
+        neighbor = torch.empty(16, dtype=torch.float32, device="rbln:0")
+        torch.rbln.bind_device_memory(x)
+        torch.rbln.bind_device_memory(neighbor)
+        with self.assertRaisesRegex(RuntimeError, "shares its cached device memory"):
+            torch.rbln.ipc.export_tensor(x)
+        del neighbor
+        _, fds = torch.rbln.ipc.export_tensor(x)
+        for fd in fds:
+            os.close(fd)
 
     def test_layout_is_fixed_after_export(self):
         from rebel import _C  # noqa: PLC0415
