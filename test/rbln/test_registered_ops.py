@@ -657,7 +657,7 @@ class TestRegisteredPythonOps(TestCase):
 
     @dtypes(*SUPPORTED_DTYPES)
     def test_empty_reduction(self, dtype):
-        """Empty sum gives 0 and empty mean gives NaN, with upstream's shape and dim errors"""
+        """Empty sum gives 0 and empty mean gives NaN, as on the CPU"""
         x = torch.empty((0, 64), dtype=dtype, device=self.rbln_device)
         for op in (torch.sum, torch.mean):
             for kwargs in ({}, {"dim": 0}, {"dim": [0], "keepdim": True}):
