@@ -728,6 +728,7 @@ class TestCommon(TestCase):
                 ("ceil", ""),
                 ("floor", ""),
                 ("log", ""),
+                ("nn.functional.relu", ""),
                 ("nn.functional.silu", ""),
             }:
                 # The device has no inf/nan: an overflow lands on a value torch
