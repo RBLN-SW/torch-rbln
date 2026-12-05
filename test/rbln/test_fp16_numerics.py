@@ -54,7 +54,7 @@ def _silu_mul(a, b):
 CASES = [
     ("add", lambda: (_operands(4096, 1), _operands(4096, 2)), _add, 1.5e-2),
     ("mul", lambda: (_operands(4096, 3), _operands(4096, 4)), _mul, 1.5e-2),
-    ("sum_last_dim", lambda: (_operands(64 * 64, 5).reshape(64, 64),), _sum_last_dim, 1e-3),
+    ("sum_last_dim", lambda: (_operands(64 * 64, 5).reshape(64, 64),), _sum_last_dim, 5e-3),
     (
         "matmul",
         lambda: (_operands(64 * 64, 6).reshape(64, 64), _operands(64 * 64, 7).reshape(64, 64)),

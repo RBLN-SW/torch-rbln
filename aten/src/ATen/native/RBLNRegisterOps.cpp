@@ -244,9 +244,6 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
   // These are registered to manage unsupported operations encountered during
   // `pytest` runs.
   m.impl(
-      "sum.IntList_out",
-      torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());
-  m.impl(
       "clamp.Tensor_out",
       torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());
 
@@ -427,7 +424,6 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
       "triu.out", torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());
 
   // Activation and normalization functions
-  m.impl("relu", torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());
   m.impl(
       "native_batch_norm",
       torch::CppFunction::makeFromBoxedFunction<&fallback_rbln>());

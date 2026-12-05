@@ -46,6 +46,8 @@ class GeneralFunctionGenerator:
     def generate_empty_tensor_handling(self, root_name: str) -> str:
         """Generate empty tensor handling code based on operation type."""
         template_method_name = self.op_categories.get_empty_tensor_template_method(root_name)
+        if template_method_name == "reduction":
+            return self.templates.EmptyTensor.reduction(root_name)
         template_method = getattr(self.templates.EmptyTensor, template_method_name)
         # Cast to Callable[[], str] since all EmptyTensor methods return str
         method: Callable[[], str] = cast("Callable[[], str]", template_method)

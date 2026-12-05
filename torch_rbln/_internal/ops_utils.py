@@ -304,24 +304,10 @@ def to_cpu(x):
     return x
 
 
-def handle_empty_reduction(input: torch.Tensor, dim: int | Sequence[int] | None = None, *, keepdim: bool = False):
-    # Handle the case where dim is None or empty list []
-    is_full_reduction = dim is None or (isinstance(dim, (list, tuple)) and len(dim) == 0)
-
-    if is_full_reduction:
-        out_shape = torch.Size([]) if not keepdim else torch.Size([1] * len(input.shape))
-    else:
-        if isinstance(dim, int):
-            dim = [dim]
-        out_shape = list(input.shape)
-        # Sort dimensions in reverse order to avoid index shifting when deleting
-        for d in sorted(dim, reverse=True):
-            if keepdim:
-                out_shape[d] = 1
-            else:
-                del out_shape[d]
-        out_shape = torch.Size(out_shape)
-    ret = torch.empty(out_shape, dtype=input.dtype, device="rbln")
+def handle_empty_reduction(op, input: torch.Tensor, dim: int | Sequence[int] | None = None, *, keepdim: bool = False):
+    # Run the op on an empty host tensor: it gives upstream's identity value
+    # (0 for sum, NaN for mean), output shape and dim errors.
+    ret = op(torch.empty(input.shape, dtype=input.dtype), dim, keepdim=keepdim).to("rbln")
     return ret, ret.shape
 
 

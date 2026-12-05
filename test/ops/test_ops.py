@@ -293,12 +293,17 @@ _FP32_NONCONTIG_DEVICE_OPS = {
     ("masked_fill", ""),
     ("mul", ""),
     ("neg", ""),
+    ("nn.functional.gelu", ""),
     ("nn.functional.linear", ""),
+    ("nn.functional.relu", ""),
     ("nn.functional.silu", ""),
     ("pow", ""),
     ("rsqrt", ""),
     ("sigmoid", ""),
+    ("sqrt", ""),
     ("sub", ""),
+    ("sum", ""),
+    ("tanh", ""),
     ("where", ""),
 }
 
@@ -643,7 +648,7 @@ class TestCommon(TestCase):
             atol = 1
         elif op.name == "_refs.floor" or op.name == "_refs.ceil":
             atol = 1
-        elif op.name == "_refs.rsqrt" or op.name == "rsqrt":
+        elif op.name in ("_refs.rsqrt", "rsqrt", "sqrt"):
             ignore_inf_nan = True
         elif op.name == "_refs.log" or op.name == "log":
             ignore_inf_nan = True
@@ -704,6 +709,8 @@ class TestCommon(TestCase):
             ("floor", ""),
             ("log", ""),
             ("rsqrt", ""),
+            ("sqrt", ""),
+            ("nn.functional.relu", ""),
             ("nn.functional.silu", ""),
         }
         device_range_arith = fp32_arith
@@ -721,6 +728,7 @@ class TestCommon(TestCase):
                 ("ceil", ""),
                 ("floor", ""),
                 ("log", ""),
+                ("nn.functional.relu", ""),
                 ("nn.functional.silu", ""),
             }:
                 # The device has no inf/nan: an overflow lands on a value torch
@@ -745,7 +753,7 @@ class TestCommon(TestCase):
                 rtol = max(rtol, 0.02)
                 atol = max(atol, 0.05)
                 ignore_inf_nan = True
-            elif (op.name, op.variant_test_name) == ("rsqrt", ""):
+            elif (op.name, op.variant_test_name) in {("rsqrt", ""), ("sqrt", "")}:
                 # A negative input gives nan on the CPU and a finite value on the device.
                 ignore_inf_nan = True
                 tolerate_boundary_mismatch = True
@@ -1163,9 +1171,12 @@ class TestCommon(TestCase):
                 ("minimum", ""),
                 ("mul", ""),
                 ("neg", ""),
+                ("nn.functional.gelu", ""),
                 ("nn.functional.silu", ""),
                 ("reshape_as", ""),
+                ("sqrt", ""),
                 ("sub", ""),
+                ("tanh", ""),
                 ("uniform", ""),
                 ("view_as", ""),
                 ("where", ""),

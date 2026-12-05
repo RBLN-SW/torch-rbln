@@ -97,7 +97,6 @@ _ops_with_related_view_tests = [
 ]
 
 _ops_with_cpu_fallback_tests = [
-    "sum",
     "masked_select",
     "fill",
     "normal",
@@ -139,6 +138,7 @@ _ops_with_cpu_fallback_tests = [
 # _scaled_dot_product_fused_attention_overrideable). Added explicitly for test
 # discovery.
 _ops_with_public_api_name_mismatch = [
+    "nn.functional.relu",
     "nn.functional.scaled_dot_product_attention",
 ]
 

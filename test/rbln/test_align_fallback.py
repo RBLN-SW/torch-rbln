@@ -115,6 +115,11 @@ _EXEMPT_EXPRS = [
     ("rsqrt", "torch.rsqrt(p)"),
     ("sigmoid", "torch.sigmoid(a)"),
     ("silu", "torch.nn.functional.silu(a)"),
+    ("sqrt", "torch.sqrt(p)"),
+    ("tanh", "torch.tanh(a)"),
+    ("gelu", "torch.nn.functional.gelu(a)"),
+    ("gelu_tanh", "torch.nn.functional.gelu(a, approximate='tanh')"),
+    ("relu", "torch.relu(a)"),
     ("softmax", "torch.softmax(a, -1)"),
 ]
 
@@ -132,6 +137,7 @@ _NON_EXEMPT_EXPRS = [
     ("max", "torch.max(a)"),
     ("min", "torch.min(a)"),
     ("mean", "torch.mean(a)"),
+    ("sum", "torch.sum(a)"),
 ]
 
 

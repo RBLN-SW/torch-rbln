@@ -79,6 +79,13 @@
     PrivateUse1: mean_out_rbln
   tags: reduction
 
+- func: sum.IntList_out(Tensor self, int[1]? dim, bool keepdim=False, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)
+  structured: True
+  device_check: NoCheck   # TensorIterator
+  dispatch:
+    PrivateUse1: sum_out_rbln
+  tags: reduction
+
 - func: mm.out(Tensor self, Tensor mat2, *, Tensor(a!) out) -> Tensor(a!)
   structured: True
   dispatch:
@@ -167,13 +174,6 @@
   dispatch:
     PrivateUse1: log_out_rbln
   tags: pointwise
-
-# TODO: sum.IntList_out causes backward test failures; enable after verification.
-# - func: sum.IntList_out(Tensor self, int[1]? dim, bool keepdim=False, *, ScalarType? dtype=None, Tensor(a!) out) -> Tensor(a!)
-#   structured: True
-#   device_check: NoCheck   # TensorIterator
-#   dispatch:
-#     PrivateUse1: sum_intlist_out_rbln
 
 - func: floor.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
   device_check: NoCheck   # TensorIterator
@@ -273,6 +273,37 @@
   structured_inherits: TensorIteratorBase
   dispatch:
     PrivateUse1: sigmoid_out_rbln
+  tags: pointwise
+
+- func: sqrt.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+  device_check: NoCheck   # TensorIterator
+  structured: True
+  structured_inherits: TensorIteratorBase
+  dispatch:
+    PrivateUse1: sqrt_out_rbln
+  tags: pointwise
+
+- func: tanh.out(Tensor self, *, Tensor(a!) out) -> Tensor(a!)
+  device_check: NoCheck   # TensorIterator
+  structured: True
+  structured_inherits: TensorIteratorBase
+  dispatch:
+    PrivateUse1: tanh_out_rbln
+  tags: pointwise
+
+- func: gelu.out(Tensor self, *, str approximate='none', Tensor(a!) out) -> Tensor(a!)
+  structured: True
+  structured_inherits: TensorIteratorBase
+  device_check: NoCheck   # TensorIterator
+  python_module: nn
+  dispatch:
+    PrivateUse1: gelu_out_rbln
+
+- func: relu(Tensor self) -> Tensor
+  device_check: NoCheck   # TensorIterator
+  variants: function, method
+  dispatch:
+    PrivateUse1: relu_rbln
   tags: pointwise
 
 # TODO: max/min with dim returns a tuple of (values, indices), which requires
