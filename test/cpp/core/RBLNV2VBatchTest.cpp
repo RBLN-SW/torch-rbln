@@ -546,7 +546,14 @@ TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
   const std::vector<int64_t> dst_bs = {row, heads * row};
 
   c10::rbln::V2VBatch batch;
-  batch.enqueue_strided(dst, src, row, outer_sizes, src_bs, dst_bs);
+  batch.enqueue_strided(
+      dst,
+      src,
+      row,
+      outer_sizes,
+      src_bs,
+      dst_bs,
+      c10::rbln::V2VAllocOffsets{0, 0});
   EXPECT_EQ(batch.pending_count(), static_cast<size_t>(heads * tokens));
   batch.submit();
   EXPECT_EQ(batch.pending_count(), 0u);
@@ -577,7 +584,13 @@ TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
                          std::vector<int64_t> src_bs,
                          std::vector<int64_t> dst_bs) {
     return c10::rbln::v2v_descriptor_count(
-        dst, src, inner, sizes, src_bs, dst_bs);
+        dst,
+        src,
+        inner,
+        sizes,
+        src_bs,
+        dst_bs,
+        c10::rbln::V2VAllocOffsets{0, 0});
   };
   const bool strided = c10::rbln::memcpy_v2v_strided_supported(device_index_);
 
@@ -597,10 +610,21 @@ TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
   EXPECT_EQ(count(256, {64}, {512}, {512}), 64u);
   // misaligned stride
   EXPECT_EQ(count(128, {64}, {192}, {128}), 64u);
-  // misaligned pointer
+  // misaligned offset into the allocation
   EXPECT_EQ(
       c10::rbln::v2v_descriptor_count(
           static_cast<int8_t*>(dst) + 64,
+          src,
+          128,
+          std::vector<int64_t>{64},
+          std::vector<int64_t>{256},
+          std::vector<int64_t>{128},
+          c10::rbln::V2VAllocOffsets{64, 0}),
+      64u);
+  // offsets unknown
+  EXPECT_EQ(
+      c10::rbln::v2v_descriptor_count(
+          dst,
           src,
           128,
           std::vector<int64_t>{64},
@@ -633,7 +657,14 @@ TEST_F(RBLNV2VBatchTest, StridedWalkPastOneDescriptor) {
   const std::vector<int64_t> dst_bs = {chunk};
 
   c10::rbln::V2VBatch batch;
-  batch.enqueue_strided(dst, src, chunk, outer_sizes, src_bs, dst_bs);
+  batch.enqueue_strided(
+      dst,
+      src,
+      chunk,
+      outer_sizes,
+      src_bs,
+      dst_bs,
+      c10::rbln::V2VAllocOffsets{0, 0});
   EXPECT_EQ(batch.pending_count(), static_cast<size_t>(rows));
   batch.submit();
 

@@ -20,8 +20,9 @@ constexpr auto kAnchor = detail::DeviceAnchor::kBothEnds;
 constexpr const char* kWho = "V2VBatch";
 
 // The runtime's per-descriptor limits (rbln_memcpy_v2v_strided_multi in
-// rbln_runtime_api.h). A copy it cannot run as descriptors falls back to flat
-// rows, or to a host copy past 1024 rows, so plan_strided keeps those here.
+// rbln_runtime_api.h, PlanStridedDeviceCopy). A copy it cannot run as
+// descriptors falls back to flat rows, or to a host copy past 1024 rows, so
+// plan_strided keeps those here.
 constexpr int64_t kStridedAlign = 128;
 constexpr int64_t kChunksPerStridedDescriptor = 4096;
 constexpr int64_t kMaxStridedStride = int64_t{1} << 32;
@@ -37,14 +38,15 @@ std::optional<StridedPlan> plan_strided(
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
     c10::IntArrayRef src_byte_strides,
-    c10::IntArrayRef dst_byte_strides) {
+    c10::IntArrayRef dst_byte_strides,
+    std::optional<V2VAllocOffsets> alloc_offsets) {
   const auto aligned = [](int64_t v) { return v % kStridedAlign == 0; };
   const auto chunk = static_cast<int64_t>(inner_block_bytes);
   if (outer_sizes.empty() || dst == nullptr || src == nullptr || chunk <= 0 ||
       outer_sizes.size() != src_byte_strides.size() ||
       outer_sizes.size() != dst_byte_strides.size() || !aligned(chunk) ||
-      !aligned(static_cast<int64_t>(reinterpret_cast<uintptr_t>(dst))) ||
-      !aligned(static_cast<int64_t>(reinterpret_cast<uintptr_t>(src)))) {
+      !alloc_offsets || !aligned(alloc_offsets->dst) ||
+      !aligned(alloc_offsets->src)) {
     return std::nullopt;
   }
   for (size_t d = 0; d < outer_sizes.size(); ++d) {
@@ -93,14 +95,16 @@ size_t v2v_descriptor_count(
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
     c10::IntArrayRef src_byte_strides,
-    c10::IntArrayRef dst_byte_strides) {
+    c10::IntArrayRef dst_byte_strides,
+    std::optional<V2VAllocOffsets> alloc_offsets) {
   const auto plan = plan_strided(
       dst,
       src,
       inner_block_bytes,
       outer_sizes,
       src_byte_strides,
-      dst_byte_strides);
+      dst_byte_strides,
+      alloc_offsets);
   if (plan) {
     const int64_t count = outer_sizes[plan->k];
     return static_cast<size_t>(
@@ -152,14 +156,16 @@ void V2VBatch::enqueue_strided(
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
     c10::IntArrayRef src_byte_strides,
-    c10::IntArrayRef dst_byte_strides) {
+    c10::IntArrayRef dst_byte_strides,
+    std::optional<V2VAllocOffsets> alloc_offsets) {
   const auto plan = plan_strided(
       dst,
       src,
       inner_block_bytes,
       outer_sizes,
       src_byte_strides,
-      dst_byte_strides);
+      dst_byte_strides,
+      alloc_offsets);
   if (!plan) {
     detail::enqueue_strided_impl<V2VCopyOp, kAnchor>(
         impl_->st,

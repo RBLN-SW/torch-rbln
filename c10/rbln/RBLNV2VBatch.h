@@ -4,9 +4,22 @@
 #include <c10/util/ArrayRef.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace c10::rbln {
+
+/**
+ * @brief Byte offsets of dst and src from the start of their device
+ * allocations. The runtime checks strided descriptor alignment against these;
+ * it hands out vaddrs with a bump allocator, so the pointers themselves say
+ * nothing about alignment.
+ */
+struct V2VAllocOffsets {
+  int64_t dst;
+  int64_t src;
+};
 
 /**
  * @brief Buffered batch of pending device-to-device (v2v) copies.
@@ -61,7 +74,8 @@ class C10_RBLN_API V2VBatch {
    * Where the runtime can run the copy as strided descriptors (see
    * v2v_descriptor_count), the largest outer dim (innermost on a tie) is
    * forwarded as descriptors of up to 4096 chunks and only the other dims are
-   * walked here. Otherwise this expands into `prod(outer_sizes)` flat entries.
+   * walked here. Otherwise, or without `alloc_offsets`, this expands into
+   * `prod(outer_sizes)` flat entries.
    *
    * The IntArrayRefs are read during this call only; the caller does not need
    * to keep them alive past return.
@@ -72,7 +86,8 @@ class C10_RBLN_API V2VBatch {
       size_t inner_block_bytes,
       c10::IntArrayRef outer_sizes,
       c10::IntArrayRef src_byte_strides,
-      c10::IntArrayRef dst_byte_strides);
+      c10::IntArrayRef dst_byte_strides,
+      std::optional<V2VAllocOffsets> alloc_offsets = std::nullopt);
 
   /**
    * @brief Flush queued operations to the backend. Idempotent.
@@ -93,8 +108,8 @@ class C10_RBLN_API V2VBatch {
 /**
  * @brief Device copy descriptors V2VBatch::enqueue_strided issues for this
  * description: strided descriptors where the runtime can run it as such (REBEL,
- * 128 B aligned chunk, strides and pointers, one side contiguous along the
- * walked dim), else one per outer index.
+ * 128 B aligned chunk, strides and allocation offsets, one side contiguous
+ * along the walked dim), else one per outer index.
  */
 C10_RBLN_API size_t v2v_descriptor_count(
     const void* dst,
@@ -102,6 +117,7 @@ C10_RBLN_API size_t v2v_descriptor_count(
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
     c10::IntArrayRef src_byte_strides,
-    c10::IntArrayRef dst_byte_strides);
+    c10::IntArrayRef dst_byte_strides,
+    std::optional<V2VAllocOffsets> alloc_offsets = std::nullopt);
 
 } // namespace c10::rbln

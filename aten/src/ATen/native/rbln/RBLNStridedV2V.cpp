@@ -74,6 +74,18 @@ StridedV2VDesc describe_strided_v2v(
       std::move(dst_byte_strides)};
 }
 
+// The allocator gives each storage its own runtime allocation.
+c10::rbln::V2VAllocOffsets alloc_offsets(
+    const at::Tensor& dst,
+    const at::Tensor& src) {
+  const auto offset = [](const at::Tensor& t) {
+    return static_cast<int64_t>(
+        static_cast<const char*>(t.data_ptr()) -
+        static_cast<const char*>(t.storage().data()));
+  };
+  return {offset(dst), offset(src)};
+}
+
 } // namespace
 
 void strided_v2v_copy(
@@ -138,7 +150,8 @@ void strided_v2v_copy(
       desc.inner_block_bytes,
       c10::IntArrayRef(desc.outer_sizes),
       c10::IntArrayRef(desc.src_byte_strides),
-      c10::IntArrayRef(desc.dst_byte_strides));
+      c10::IntArrayRef(desc.dst_byte_strides),
+      alloc_offsets(dst, src));
 }
 
 size_t strided_v2v_descriptor_count(
@@ -151,7 +164,8 @@ size_t strided_v2v_descriptor_count(
       desc.inner_block_bytes,
       c10::IntArrayRef(desc.outer_sizes),
       c10::IntArrayRef(desc.src_byte_strides),
-      c10::IntArrayRef(desc.dst_byte_strides));
+      c10::IntArrayRef(desc.dst_byte_strides),
+      alloc_offsets(dst, src));
 }
 
 void strided_v2v_copy(
