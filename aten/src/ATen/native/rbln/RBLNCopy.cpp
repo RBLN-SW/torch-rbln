@@ -504,22 +504,18 @@ void tensor_copy_from_rbln_to_rbln(
     return;
   }
 
-  // Strided copy: route to the on-device v2v engine while the outer iteration
-  // count stays within ::rbln::kMaxV2VMultiCopies. A larger fan-out would still
-  // reach the device — V2VBatch::submit splits a batch at that cap — but it
-  // pays one descriptor per contiguous run, and where that stops beating the
-  // host bounce below is unmeasured, so a fan-out past the cap takes the
+  // Strided copy: route to the on-device v2v engine while its descriptor count
+  // stays within ::rbln::kMaxV2VMultiCopies. Where the runtime runs the copy as
+  // strided descriptors (REBEL, aligned), each covers up to 4096 runs;
+  // elsewhere every run is one. A larger fan-out would still reach the device —
+  // V2VBatch::submit splits a batch at that cap — but where that stops beating
+  // the host bounce below is unmeasured, so a fan-out past the cap takes the
   // bounce.
   if (rbln_src.sizes() == rbln_dst.sizes() &&
       rbln_src.scalar_type() == rbln_dst.scalar_type() &&
       rbln_src.device() == rbln_dst.device()) {
-    const auto inner_start = common_inner_start(
-        rbln_src.sizes(), rbln_src.strides(), rbln_dst.strides());
-    int64_t outer_count = 1;
-    for (int64_t i = 0; i < inner_start; ++i) {
-      outer_count *= rbln_src.size(i);
-    }
-    if (outer_count <= static_cast<int64_t>(::rbln::kMaxV2VMultiCopies)) {
+    if (strided_v2v_descriptor_count(rbln_dst, rbln_src) <=
+        ::rbln::kMaxV2VMultiCopies) {
       strided_v2v_copy(rbln_dst, rbln_src, "aten::copy_");
       return;
     }
