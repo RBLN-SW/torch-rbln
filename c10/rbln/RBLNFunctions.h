@@ -588,6 +588,10 @@ struct C10_RBLN_API V2VCopyOp {
   void* dst;
   const void* src;
   size_t nbytes;
+  // View layout ids each side is read through; 0 keeps the storage's bound
+  // layout.
+  uint64_t src_layout = 0;
+  uint64_t dst_layout = 0;
 };
 
 /**
@@ -607,6 +611,27 @@ struct C10_RBLN_API V2VCopyOp {
 C10_RBLN_API void memcpy_v2v_multi(const std::vector<V2VCopyOp>& copies);
 
 /**
+ * @brief Registers a view layout: how a (dtype, shape) view of a storage lies
+ * on the storage's device areas. Equal arguments return the same nonzero id.
+ */
+C10_RBLN_API uint64_t create_view_layout(
+    c10::ScalarType dtype,
+    const std::vector<int64_t>& shape,
+    const std::vector<::rbln::DevicePlacement>& placements);
+
+/**
+ * @brief Marks the storage starting at data as read through more than one view
+ * layout. The runtime then rejects partial copies that name no layout.
+ */
+C10_RBLN_API void mark_multi_view(const void* data);
+
+/**
+ * @brief memcpy_v2v_multi, with each entry read through its src_layout and
+ * dst_layout. No per-entry fallback: a rejection is an error.
+ */
+C10_RBLN_API void memcpy_v2v_multi_layout(const std::vector<V2VCopyOp>& copies);
+
+/**
  * @brief Descriptor for one host-to-device slab copy used by memcpy_h2v_multi.
  *
  * Layout matches V2VCopyOp / V2HCopyOp; the type is distinct on purpose. On
@@ -618,6 +643,7 @@ struct C10_RBLN_API H2VCopyOp {
   void* dst; // device (rbln virtual address)
   const void* src; // host
   size_t nbytes;
+  uint64_t layout = 0; // view layout of the device side; 0 = bound layout
 };
 
 /**
@@ -629,6 +655,7 @@ struct C10_RBLN_API V2HCopyOp {
   void* dst; // host
   const void* src; // device (rbln virtual address)
   size_t nbytes;
+  uint64_t layout = 0; // view layout of the device side; 0 = bound layout
 };
 
 /**

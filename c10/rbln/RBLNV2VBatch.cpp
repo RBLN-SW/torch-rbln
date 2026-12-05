@@ -5,6 +5,7 @@
 #include <c10/rbln/RBLNV2VBatch.h>
 #include <c10/rbln/detail/RBLNCopyBatchImpl.h>
 #include <c10/util/ScopeExit.h>
+#include <rebel/runtime/api/rbln_runtime_api.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -53,6 +54,11 @@ void V2VBatch::enqueue_strided(
       dst_byte_strides);
 }
 
+void V2VBatch::set_layouts(uint64_t src_layout, uint64_t dst_layout) {
+  impl_->st.src_layout = src_layout;
+  impl_->st.dst_layout = dst_layout;
+}
+
 void V2VBatch::submit() {
   if (!impl_ || impl_->st.pending.empty()) {
     return;
@@ -62,6 +68,24 @@ void V2VBatch::submit() {
   const auto guard = c10::make_scope_exit([this] { impl_->st.reset(); });
 
   const auto& all = impl_->st.pending;
+
+  if (impl_->st.any_layout) {
+    RBLN_CHECK(
+        impl_->st.homogeneous,
+        "V2VBatch: a view-layout copy must stay on one device");
+    for (size_t begin = 0; begin < all.size();
+         begin += ::rbln::kMaxV2VMultiCopies) {
+      const size_t end =
+          std::min(begin + ::rbln::kMaxV2VMultiCopies, all.size());
+      memcpy_v2v_multi_layout(
+          begin == 0 && end == all.size()
+              ? all
+              : std::vector<V2VCopyOp>(
+                    all.begin() + static_cast<std::ptrdiff_t>(begin),
+                    all.begin() + static_cast<std::ptrdiff_t>(end)));
+    }
+    return;
+  }
 
   if (!impl_->st.homogeneous) {
     // Heterogeneous — per-entry memcpy_v2v handles host-bounce internally and

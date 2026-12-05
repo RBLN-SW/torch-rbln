@@ -10,6 +10,7 @@ set(sources
   native/rbln/RBLNTensorFactories.cpp
   native/rbln/RBLNTensorShape.cpp
   native/rbln/RBLNTensorUtils.cpp
+  native/rbln/RBLNViewLayout.cpp
   native/RBLNRegisterOps.cpp
   native/rbln/fast_paths/int_elementwise.cpp
 )

@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <exception>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 namespace c10::rbln::detail {
@@ -50,13 +51,38 @@ struct BatchState {
   // at enqueue time so submit() needs no device lookups.
   bool homogeneous = true;
   c10::DeviceIndex anchor = -1;
+  // View layouts stamped on entries enqueued from now on; 0 keeps the bound
+  // layout. A batch that stamped any must not fall back per entry, since the
+  // per-entry calls carry no layout.
+  uint64_t src_layout = 0;
+  uint64_t dst_layout = 0;
+  bool any_layout = false;
 
   void reset() noexcept {
     pending.clear();
     homogeneous = true;
     anchor = -1;
+    src_layout = 0;
+    dst_layout = 0;
+    any_layout = false;
   }
 };
+
+template <typename Desc>
+inline void stamp_layout(BatchState<Desc>& st, Desc& d) {
+  if (st.src_layout == 0 && st.dst_layout == 0) {
+    return;
+  }
+  st.any_layout = true;
+  if constexpr (std::is_same_v<Desc, V2VCopyOp>) {
+    d.src_layout = st.src_layout;
+    d.dst_layout = st.dst_layout;
+  } else if constexpr (std::is_same_v<Desc, H2VCopyOp>) {
+    d.layout = st.dst_layout;
+  } else {
+    d.layout = st.src_layout;
+  }
+}
 
 /**
  * @brief Update the one-device invariant for a newly enqueued (src, dst) pair.
@@ -118,6 +144,7 @@ inline void enqueue_one(
   }
   update_homogeneity<kAnchor>(st.homogeneous, st.anchor, src, dst);
   st.pending.push_back({dst, src, nbytes});
+  stamp_layout(st, st.pending.back());
 }
 
 /**
@@ -190,6 +217,7 @@ inline void enqueue_strided_impl(
     }
     st.pending.push_back(
         {dst_base + dst_off, src_base + src_off, inner_block_bytes});
+    stamp_layout(st, st.pending.back());
     advance_index(idx, outer_sizes);
   }
 }
