@@ -68,10 +68,10 @@ StridedV2VDesc describe_strided_v2v(
       outer_count);
 
   return {
-      inner_block_bytes,
-      std::move(outer_sizes_vec),
-      std::move(src_byte_strides),
-      std::move(dst_byte_strides)};
+      .inner_block_bytes = inner_block_bytes,
+      .outer_sizes = std::move(outer_sizes_vec),
+      .src_byte_strides = std::move(src_byte_strides),
+      .dst_byte_strides = std::move(dst_byte_strides)};
 }
 
 // The allocator gives each storage its own runtime allocation.
@@ -83,7 +83,7 @@ c10::rbln::V2VAllocOffsets alloc_offsets(
         static_cast<const char*>(t.data_ptr()) -
         static_cast<const char*>(t.storage().data()));
   };
-  return {offset(dst), offset(src)};
+  return {.dst = offset(dst), .src = offset(src)};
 }
 
 } // namespace

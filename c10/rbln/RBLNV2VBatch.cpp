@@ -85,7 +85,7 @@ std::optional<StridedPlan> plan_strided(
   if (!memcpy_v2v_strided_supported(get_torch_device_id(src))) {
     return std::nullopt;
   }
-  return StridedPlan{k, plane_count};
+  return StridedPlan{.k = k, .plane_count = plane_count};
 }
 } // namespace
 

@@ -1478,7 +1478,7 @@ bool memcpy_v2v_strided_supported(c10::DeviceIndex device) {
   static std::mutex mu;
   static std::set<c10::DeviceIndex> supported;
   std::lock_guard<std::mutex> lock(mu);
-  if (supported.count(device) != 0) {
+  if (supported.contains(device)) {
     return true;
   }
   if (!::rbln::rbln_memcpy_v2v_strided_supported(

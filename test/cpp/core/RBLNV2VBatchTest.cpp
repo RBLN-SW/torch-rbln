@@ -553,7 +553,7 @@ TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
       outer_sizes,
       src_bs,
       dst_bs,
-      c10::rbln::V2VAllocOffsets{0, 0});
+      c10::rbln::V2VAllocOffsets{.dst = 0, .src = 0});
   EXPECT_EQ(batch.pending_count(), static_cast<size_t>(heads * tokens));
   batch.submit();
   EXPECT_EQ(batch.pending_count(), 0u);
@@ -574,15 +574,15 @@ TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
 // The count follows the runtime's descriptor limits: one per plane when one
 // side is contiguous and everything is 128 B aligned, one per run otherwise.
 TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
-  constexpr size_t nbytes = 10000 * 256;
+  constexpr size_t nbytes = size_t{10000} * 256;
   void* src = c10::rbln::malloc(device_index_, nbytes);
   void* dst = c10::rbln::malloc(device_index_, nbytes);
   ASSERT_NE(src, nullptr);
   ASSERT_NE(dst, nullptr);
   const auto count = [&](size_t inner,
-                         std::vector<int64_t> sizes,
-                         std::vector<int64_t> src_bs,
-                         std::vector<int64_t> dst_bs) {
+                         const std::vector<int64_t>& sizes,
+                         const std::vector<int64_t>& src_bs,
+                         const std::vector<int64_t>& dst_bs) {
     return c10::rbln::v2v_descriptor_count(
         dst,
         src,
@@ -590,17 +590,21 @@ TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
         sizes,
         src_bs,
         dst_bs,
-        c10::rbln::V2VAllocOffsets{0, 0});
+        c10::rbln::V2VAllocOffsets{.dst = 0, .src = 0});
   };
   const bool strided = c10::rbln::memcpy_v2v_strided_supported(device_index_);
 
   // head-major -> token-major, 256 B rows
   EXPECT_EQ(
-      count(256, {4, 64}, {64 * 256, 256}, {256, 4 * 256}),
+      count(256, {4, 64}, {int64_t{64} * 256, 256}, {256, int64_t{4} * 256}),
       strided ? 4u : 256u);
   // a size-1 dim with an odd stride is never walked
   EXPECT_EQ(
-      count(256, {1, 4, 64}, {3, 64 * 256, 256}, {5, 256, 4 * 256}),
+      count(
+          256,
+          {1, 4, 64},
+          {3, int64_t{64} * 256, 256},
+          {5, 256, int64_t{4} * 256}),
       strided ? 4u : 256u);
   // 10000 runs: 4096 per descriptor
   EXPECT_EQ(count(128, {10000}, {256}, {128}), strided ? 3u : 10000u);
@@ -619,7 +623,7 @@ TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
           std::vector<int64_t>{64},
           std::vector<int64_t>{256},
           std::vector<int64_t>{128},
-          c10::rbln::V2VAllocOffsets{64, 0}),
+          c10::rbln::V2VAllocOffsets{.dst = 64, .src = 0}),
       64u);
   // offsets unknown
   EXPECT_EQ(
@@ -664,7 +668,7 @@ TEST_F(RBLNV2VBatchTest, StridedWalkPastOneDescriptor) {
       outer_sizes,
       src_bs,
       dst_bs,
-      c10::rbln::V2VAllocOffsets{0, 0});
+      c10::rbln::V2VAllocOffsets{.dst = 0, .src = 0});
   EXPECT_EQ(batch.pending_count(), static_cast<size_t>(rows));
   batch.submit();
 
