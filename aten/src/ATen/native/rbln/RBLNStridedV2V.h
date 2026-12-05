@@ -43,6 +43,14 @@ void strided_v2v_copy(
     c10::rbln::V2VBatch& batch);
 
 /**
+ * @brief Device copy descriptors strided_v2v_copy(dst, src, batch) adds to the
+ * batch. Same preconditions as strided_v2v_copy.
+ */
+size_t strided_v2v_descriptor_count(
+    const at::Tensor& dst,
+    const at::Tensor& src);
+
+/**
  * @brief Convenience overload: allocates a temporary batch and submits it
  * inline through submit_or_fallback, which takes `op_name`. Use the
  * batch-aware overload for multi-step kernels.

@@ -13,11 +13,10 @@ namespace c10::rbln {
  *
  * Isolates callers from the rebel runtime's v2v API. enqueue() /
  * enqueue_strided() record copy requests; submit() flushes them through
- * rbln_memcpy_v2v_multi when every entry shares one device — in calls of at
- * most
- * ::rbln::kMaxV2VMultiCopies entries, the most one call dispatches on the
- * device, plus one rbln_memcpy_v2v_strided_multi call for queued strided
- * entries — or falls back to per-entry memcpy_v2v (which host-bounces
+ * rbln_memcpy_v2v_multi (flat entries) and rbln_memcpy_v2v_strided_multi
+ * (strided descriptors) when every entry shares one device — in calls of at
+ * most ::rbln::kMaxV2VMultiCopies entries, the most one call dispatches on the
+ * device — or falls back to per-entry memcpy_v2v (which host-bounces
  * cross-device entries). The path is decided from bookkeeping kept at enqueue
  * time, so submit() is O(N) with no extra lookups.
  *
@@ -59,11 +58,10 @@ class C10_RBLN_API V2VBatch {
    * length. When that length is zero this degenerates to a single
    * enqueue(dst, src, inner_block_bytes).
    *
-   * Where the device runs strided copies as-is (memcpy_v2v_strided_supported),
-   * the largest outer dim (innermost on a tie) is forwarded to the runtime as
-   * one strided descriptor and only the other dims are walked here. Otherwise,
-   * or with negative strides, this expands into `prod(outer_sizes)` flat
-   * entries.
+   * Where the runtime can run the copy as strided descriptors (see
+   * v2v_descriptor_count), the largest outer dim (innermost on a tie) is
+   * forwarded as descriptors of up to 4096 chunks and only the other dims are
+   * walked here. Otherwise this expands into `prod(outer_sizes)` flat entries.
    *
    * The IntArrayRefs are read during this call only; the caller does not need
    * to keep them alive past return.
@@ -91,5 +89,19 @@ class C10_RBLN_API V2VBatch {
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
+
+/**
+ * @brief Device copy descriptors V2VBatch::enqueue_strided issues for this
+ * description: strided descriptors where the runtime can run it as such (REBEL,
+ * 128 B aligned chunk, strides and pointers, one side contiguous along the
+ * walked dim), else one per outer index.
+ */
+C10_RBLN_API size_t v2v_descriptor_count(
+    const void* dst,
+    const void* src,
+    size_t inner_block_bytes,
+    c10::IntArrayRef outer_sizes,
+    c10::IntArrayRef src_byte_strides,
+    c10::IntArrayRef dst_byte_strides);
 
 } // namespace c10::rbln

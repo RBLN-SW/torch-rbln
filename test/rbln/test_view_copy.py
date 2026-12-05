@@ -35,6 +35,9 @@ _ROWS, _HEADS, _BLOCK, _DIM = 2, 4, 256, 128
 
 
 _HOST_PRIMITIVES = ("v2h", "h2v")
+# Batched v2v, flat or strided. The strided engine serves these shapes without a bounce
+# where the device runs strided copies as-is.
+_STRIDED_ENGINE = "v2v_multi"
 
 
 def _bounces(report: dict) -> int:
@@ -42,9 +45,11 @@ def _bounces(report: dict) -> int:
 
 
 def _host_primitives(report: dict) -> dict:
-    """The runtime's own host transfers, which a bounce count does not cover."""
+    """Routes other than the program that a bounce count does not cover: the runtime's
+    own host transfers and the strided engine.
+    """
     by_primitive = report["rebel_runtime"]["by_primitive"]
-    return {k: v for k, v in by_primitive.items() if k in _HOST_PRIMITIVES}
+    return {k: v for k, v in by_primitive.items() if k in (*_HOST_PRIMITIVES, _STRIDED_ENGINE)}
 
 
 def _copy_and_count(dst: torch.Tensor, src: torch.Tensor) -> tuple[int, dict]:
@@ -59,7 +64,7 @@ def _declined(dst: torch.Tensor, src: torch.Tensor) -> bool:
     with torch.rbln.explain() as p:
         dst.copy_(src)
     report = p.dump()
-    return _bounces(report) > 0 or "v2v_multi" in report["rebel_runtime"]["by_primitive"]
+    return _bounces(report) > 0 or _STRIDED_ENGINE in report["rebel_runtime"]["by_primitive"]
 
 
 # View chains the detector classifies. Each maps a contiguous host tensor to the view

@@ -564,6 +564,88 @@ TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
   c10::rbln::free(dst);
 }
 
+// The count follows the runtime's descriptor limits: one per plane when one
+// side is contiguous and everything is 128 B aligned, one per run otherwise.
+TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
+  constexpr size_t nbytes = 10000 * 256;
+  void* src = c10::rbln::malloc(device_index_, nbytes);
+  void* dst = c10::rbln::malloc(device_index_, nbytes);
+  ASSERT_NE(src, nullptr);
+  ASSERT_NE(dst, nullptr);
+  const auto count = [&](size_t inner,
+                         std::vector<int64_t> sizes,
+                         std::vector<int64_t> src_bs,
+                         std::vector<int64_t> dst_bs) {
+    return c10::rbln::v2v_descriptor_count(
+        dst, src, inner, sizes, src_bs, dst_bs);
+  };
+  const bool strided = c10::rbln::memcpy_v2v_strided_supported(device_index_);
+
+  // head-major -> token-major, 256 B rows
+  EXPECT_EQ(
+      count(256, {4, 64}, {64 * 256, 256}, {256, 4 * 256}),
+      strided ? 4u : 256u);
+  // a size-1 dim with an odd stride is never walked
+  EXPECT_EQ(
+      count(256, {1, 4, 64}, {3, 64 * 256, 256}, {5, 256, 4 * 256}),
+      strided ? 4u : 256u);
+  // 10000 runs: 4096 per descriptor
+  EXPECT_EQ(count(128, {10000}, {256}, {128}), strided ? 3u : 10000u);
+  // element-sized runs
+  EXPECT_EQ(count(4, {1024, 1024}, {4, 4096}, {4096, 4}), 1024u * 1024u);
+  // both sides strided
+  EXPECT_EQ(count(256, {64}, {512}, {512}), 64u);
+  // misaligned stride
+  EXPECT_EQ(count(128, {64}, {192}, {128}), 64u);
+  // misaligned pointer
+  EXPECT_EQ(
+      c10::rbln::v2v_descriptor_count(
+          static_cast<int8_t*>(dst) + 64,
+          src,
+          128,
+          std::vector<int64_t>{64},
+          std::vector<int64_t>{256},
+          std::vector<int64_t>{128}),
+      64u);
+
+  c10::rbln::free(src);
+  c10::rbln::free(dst);
+}
+
+// A walk longer than one descriptor's 4096 chunks splits across descriptors
+// and still lands every row.
+TEST_F(RBLNV2VBatchTest, StridedWalkPastOneDescriptor) {
+  constexpr int64_t rows = 10000;
+  constexpr int64_t chunk = 128;
+  constexpr size_t src_total = static_cast<size_t>(rows * 2 * chunk);
+  constexpr size_t dst_total = static_cast<size_t>(rows * chunk);
+
+  std::vector<int8_t> src_host(src_total);
+  for (size_t i = 0; i < src_total; ++i)
+    src_host[i] = static_cast<int8_t>((i * 13 + (i >> 7) * 7) % 127);
+  std::vector<int8_t> dst_initial(dst_total, 0);
+
+  void* src = AllocAndCopyFromHost(src_host.data(), src_total);
+  void* dst = AllocAndCopyFromHost(dst_initial.data(), dst_total);
+
+  const std::vector<int64_t> outer_sizes = {rows};
+  const std::vector<int64_t> src_bs = {2 * chunk};
+  const std::vector<int64_t> dst_bs = {chunk};
+
+  c10::rbln::V2VBatch batch;
+  batch.enqueue_strided(dst, src, chunk, outer_sizes, src_bs, dst_bs);
+  EXPECT_EQ(batch.pending_count(), static_cast<size_t>(rows));
+  batch.submit();
+
+  std::vector<int8_t> expected(dst_total);
+  for (int64_t r = 0; r < rows; ++r)
+    std::copy_n(&src_host[r * 2 * chunk], chunk, &expected[r * chunk]);
+  EXPECT_EQ(CopyToHost(dst, dst_total), expected);
+
+  c10::rbln::free(src);
+  c10::rbln::free(dst);
+}
+
 // stride==0 broadcast: same src slab replicated across `rows` dst slabs.
 TEST_F(RBLNV2VBatchTest, StridedBroadcastStrideZero) {
   constexpr int64_t rows = 5;

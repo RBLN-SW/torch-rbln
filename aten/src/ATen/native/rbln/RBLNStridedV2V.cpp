@@ -13,6 +13,69 @@
 
 namespace at::native::rbln {
 
+namespace {
+
+struct StridedV2VDesc {
+  size_t inner_block_bytes;
+  std::vector<int64_t> outer_sizes;
+  std::vector<int64_t> src_byte_strides;
+  std::vector<int64_t> dst_byte_strides;
+};
+
+StridedV2VDesc describe_strided_v2v(
+    const at::Tensor& dst,
+    const at::Tensor& src) {
+  const auto rank = dst.dim();
+  const auto elm = static_cast<size_t>(dst.element_size());
+  const auto sizes = dst.sizes();
+  const auto src_strides = src.strides();
+  const auto dst_strides = dst.strides();
+
+  const int64_t inner_start =
+      common_inner_start(sizes, src_strides, dst_strides);
+
+  // Inner block size = product of dims [inner_start, rank). May be 1 if no
+  // joint contig suffix exists (e.g. both sides non-contig at the innermost
+  // non-size-1 dim) — that is correct, just slow.
+  int64_t inner_block_elems = 1;
+  for (int64_t i = inner_start; i < rank; ++i) {
+    inner_block_elems *= sizes[i];
+  }
+  const size_t inner_block_bytes = static_cast<size_t>(inner_block_elems) * elm;
+
+  // Outer description (dims [0, inner_start)). Byte-strides; stride 0
+  // (broadcast) is preserved verbatim so the same source memory replicates
+  // across writes.
+  std::vector<int64_t> outer_sizes_vec(
+      sizes.begin(), sizes.begin() + inner_start);
+  std::vector<int64_t> src_byte_strides(inner_start);
+  std::vector<int64_t> dst_byte_strides(inner_start);
+  const int64_t elm_signed = static_cast<int64_t>(elm);
+  int64_t outer_count = 1;
+  for (int64_t i = 0; i < inner_start; ++i) {
+    src_byte_strides[i] = src_strides[i] * elm_signed;
+    dst_byte_strides[i] = dst_strides[i] * elm_signed;
+    outer_count *= sizes[i];
+  }
+
+  RBLN_LOG_DEBUG(
+      "strided_v2v_copy: sizes={} src_strides={} dst_strides={} inner_start={} inner_block_bytes={} outer_count={}",
+      c10::str(sizes),
+      c10::str(src_strides),
+      c10::str(dst_strides),
+      inner_start,
+      inner_block_bytes,
+      outer_count);
+
+  return {
+      inner_block_bytes,
+      std::move(outer_sizes_vec),
+      std::move(src_byte_strides),
+      std::move(dst_byte_strides)};
+}
+
+} // namespace
+
 void strided_v2v_copy(
     const at::Tensor& dst,
     const at::Tensor& src,
@@ -68,53 +131,27 @@ void strided_v2v_copy(
     return;
   }
 
-  const auto sizes = dst.sizes();
-  const auto src_strides = src.strides();
-  const auto dst_strides = dst.strides();
-
-  const int64_t inner_start =
-      common_inner_start(sizes, src_strides, dst_strides);
-
-  // Inner block size = product of dims [inner_start, rank). May be 1 if no
-  // joint contig suffix exists (e.g. both sides non-contig at the innermost
-  // non-size-1 dim) — that is correct, just slow.
-  int64_t inner_block_elems = 1;
-  for (int64_t i = inner_start; i < rank; ++i) {
-    inner_block_elems *= sizes[i];
-  }
-  const size_t inner_block_bytes = static_cast<size_t>(inner_block_elems) * elm;
-
-  // Outer description (dims [0, inner_start)). Byte-strides; stride 0
-  // (broadcast) is preserved verbatim so the same source memory replicates
-  // across writes.
-  std::vector<int64_t> outer_sizes_vec(
-      sizes.begin(), sizes.begin() + inner_start);
-  std::vector<int64_t> src_byte_strides(inner_start);
-  std::vector<int64_t> dst_byte_strides(inner_start);
-  const int64_t elm_signed = static_cast<int64_t>(elm);
-  int64_t outer_count = 1;
-  for (int64_t i = 0; i < inner_start; ++i) {
-    src_byte_strides[i] = src_strides[i] * elm_signed;
-    dst_byte_strides[i] = dst_strides[i] * elm_signed;
-    outer_count *= sizes[i];
-  }
-
-  RBLN_LOG_DEBUG(
-      "strided_v2v_copy: sizes={} src_strides={} dst_strides={} inner_start={} inner_block_bytes={} outer_count={}",
-      c10::str(sizes),
-      c10::str(src_strides),
-      c10::str(dst_strides),
-      inner_start,
-      inner_block_bytes,
-      outer_count);
-
+  const auto desc = describe_strided_v2v(dst, src);
   batch.enqueue_strided(
       dst.data_ptr(),
       src.data_ptr(),
-      inner_block_bytes,
-      c10::IntArrayRef(outer_sizes_vec),
-      c10::IntArrayRef(src_byte_strides),
-      c10::IntArrayRef(dst_byte_strides));
+      desc.inner_block_bytes,
+      c10::IntArrayRef(desc.outer_sizes),
+      c10::IntArrayRef(desc.src_byte_strides),
+      c10::IntArrayRef(desc.dst_byte_strides));
+}
+
+size_t strided_v2v_descriptor_count(
+    const at::Tensor& dst,
+    const at::Tensor& src) {
+  const auto desc = describe_strided_v2v(dst, src);
+  return c10::rbln::v2v_descriptor_count(
+      dst.data_ptr(),
+      src.data_ptr(),
+      desc.inner_block_bytes,
+      c10::IntArrayRef(desc.outer_sizes),
+      c10::IntArrayRef(desc.src_byte_strides),
+      c10::IntArrayRef(desc.dst_byte_strides));
 }
 
 void strided_v2v_copy(
