@@ -20,8 +20,6 @@ SUPPORTED_DTYPES = list(SupportedDtypes.dispatch)
 
 FP32_DEVICE_RANGE = (2.0**-29, 8.0e9)
 
-COMP_DTYPE_ULP = 2.0**-9
-
 _DEFAULT_DISTRIBUTED_MASTER_PORT = "29604"
 
 
@@ -71,42 +69,9 @@ def assert_rounding_close(actual: torch.Tensor, expected: torch.Tensor, x: torch
     """Compare `ceil`/`floor` exactly, except ±1 near an integer or below fp32 range."""
     x = x.detach().cpu().float()
     actual, expected = actual.cpu(), expected.cpu()
-    loose = ((x - x.round()).abs() <= x.abs() * COMP_DTYPE_ULP) | (x.abs() < FP32_DEVICE_RANGE[0])
+    loose = ((x - x.round()).abs() <= x.abs() * 2**-9) | (x.abs() < FP32_DEVICE_RANGE[0])
     torch.testing.assert_close(actual[~loose], expected[~loose], rtol=0, atol=0, equal_nan=True)
     torch.testing.assert_close(actual[loose], expected[loose], rtol=0, atol=1, equal_nan=True)
-
-
-def assert_extrema_grads_close(actual, expected, *, a, b, is_max, atol, rtol, equal_nan):
-    """Check routing of the unit gradients supplied by check_backward_formula."""
-    grads = tuple(t.cpu() for t in actual)
-    refs = tuple(t.cpu() for t in expected)
-    gap = (a - b).abs()
-    near_tie = (gap > 0) & (gap <= torch.maximum(a.abs(), b.abs()) * COMP_DTYPE_ULP)
-    if not near_tie.any() or not (a.isfinite().all() and b.isfinite().all()):
-        torch.testing.assert_close(grads, refs, atol=atol, rtol=rtol, equal_nan=equal_nan)
-        return
-
-    wins = torch.gt if is_max else torch.lt
-    for grad, ref, x, other in zip(grads, refs, (a, b), (b, a), strict=True):
-        if grad.shape != x.shape or ref.shape != x.shape:
-            msg = f"Expected gradients of shape {x.shape}, got {grad.shape} and {ref.shape}"
-            raise AssertionError(msg)
-        count = near_tie.float().sum_to_size(x.shape)
-        fixed = (wins(x, other) & ~near_tie).float() + 0.5 * (x == other)
-        lower = fixed.sum_to_size(x.shape)
-        affected = count > 0
-        torch.testing.assert_close(grad[~affected], ref[~affected], atol=atol, rtol=rtol, equal_nan=equal_nan)
-        # Each near-tie contributes 0, 0.5 or 1 before broadcast gradients are reduced.
-        routed = grad[affected] - lower[affected]
-        allowed = torch.minimum((routed * 2).round().clamp_min(0) / 2, count[affected])
-        torch.testing.assert_close(routed, allowed, atol=0, rtol=0)
-
-    # Broadcast backward retains independent totals along the shared dimensions.
-    common_rank = min(a.ndim, b.ndim)
-    shared_shape = tuple(a.shape[d] if a.shape[d] == b.shape[d] else 1 for d in range(-common_rank, 0))
-    total = grads[0].sum_to_size(shared_shape) + grads[1].sum_to_size(shared_shape)
-    units = torch.ones_like(gap).sum_to_size(shared_shape)
-    torch.testing.assert_close(total, units, atol=0, rtol=0)
 
 
 def set_deterministic_seeds(seed: int):

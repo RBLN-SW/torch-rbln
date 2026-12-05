@@ -80,7 +80,7 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from torch.utils._pytree import tree_map
 
 from test.filters import custom_instantiate_device_type_tests
-from test.utils import assert_extrema_grads_close, assert_rounding_close, FP32_DEVICE_RANGE, measure_cpu_fallbacks
+from test.utils import assert_rounding_close, FP32_DEVICE_RANGE, measure_cpu_fallbacks
 from torch_rbln._internal.device_arch_utils import is_atom_device
 
 
@@ -2231,7 +2231,7 @@ class TestCompositeCompliance(TestCase):
         rtol = 0.03
         ops_allow_nan_zero_equivalence = False
 
-        check_extrema_grads = dtype is torch.float32 and (op.name, op.variant_test_name) in _BINARY_EXTREMA_OPS
+        strict_extrema_grads = dtype is torch.float32 and (op.name, op.variant_test_name) in _BINARY_EXTREMA_OPS
 
         # For ops like min/max, the gradient is computed by comparing the result against the input.
         # However, when the result is cast to custom_float16, it may lose precision and no longer exactly match
@@ -2240,7 +2240,7 @@ class TestCompositeCompliance(TestCase):
         # - CCT may successfully produce a one-hot encoded gradient, but the device backend returns all zeros.
         # These mismatches are known issues caused by limited precision and casting behavior.
         # For now, we treat these cases as acceptable and bypass strict equality checking.
-        if op.name in {"min", "max", "mean"} and not check_extrema_grads:
+        if op.name in {"min", "max", "mean"} and not strict_extrema_grads:
             ops_allow_nan_zero_equivalence = True
             atol = 1.0
             rtol = 1.0
@@ -2280,23 +2280,13 @@ class TestCompositeCompliance(TestCase):
                         return
                 return self.assertEqual(*args, **kwargs, atol=atol, rtol=rtol)
 
-            compare_grads = backward_custom_assert_equal
-            if check_extrema_grads:
-                compare_grads = partial(
-                    assert_extrema_grads_close,
-                    a=args[0].detach().cpu(),
-                    b=args[1].detach().cpu(),
-                    is_max=op.name in {"max", "maximum"},
-                    atol=atol,
-                    rtol=rtol,
-                )
             composite_compliance.check_backward_formula(
                 op.get_op(),
                 args,
                 kwargs,
                 sample.output_process_fn_grad,
                 op.gradcheck_wrapper,
-                compare_grads,
+                backward_custom_assert_equal,
             )
 
     @unittest.skipIf(IS_FBCODE or IS_SANDCASTLE, "__torch_dispatch__ does not work in fbcode")
