@@ -116,6 +116,8 @@ _EXEMPT_EXPRS = [
     ("sigmoid", "torch.sigmoid(a)"),
     ("silu", "torch.nn.functional.silu(a)"),
     ("softmax", "torch.softmax(a, -1)"),
+    ("maximum", "torch.maximum(a, b)"),
+    ("minimum", "torch.minimum(a, b)"),
 ]
 
 # These keep the alignment fallback.
@@ -127,8 +129,6 @@ _NON_EXEMPT_EXPRS = [
     ("le", "torch.le(a, b)"),
     ("gt", "torch.gt(a, b)"),
     ("ge", "torch.ge(a, b)"),
-    ("maximum", "torch.maximum(a, b)"),
-    ("minimum", "torch.minimum(a, b)"),
     ("max", "torch.max(a)"),
     ("min", "torch.min(a)"),
     ("mean", "torch.mean(a)"),
