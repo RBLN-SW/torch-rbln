@@ -120,4 +120,15 @@ C10_RBLN_API size_t v2v_descriptor_count(
     c10::IntArrayRef dst_byte_strides,
     std::optional<V2VAllocOffsets> alloc_offsets = std::nullopt);
 
+/**
+ * @brief Whether every device copy descriptor V2VBatch::enqueue_strided issues
+ * for this description is 128 B aligned (chunk, strides, allocation offsets).
+ */
+C10_RBLN_API bool v2v_descriptors_aligned(
+    size_t inner_block_bytes,
+    c10::IntArrayRef outer_sizes,
+    c10::IntArrayRef src_byte_strides,
+    c10::IntArrayRef dst_byte_strides,
+    std::optional<V2VAllocOffsets> alloc_offsets = std::nullopt);
+
 } // namespace c10::rbln

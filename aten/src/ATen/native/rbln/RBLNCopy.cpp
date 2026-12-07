@@ -504,18 +504,12 @@ void tensor_copy_from_rbln_to_rbln(
     return;
   }
 
-  // Strided copy: route to the on-device v2v engine while its descriptor count
-  // stays within ::rbln::kMaxV2VMultiCopies. Where the runtime runs the copy as
-  // strided descriptors (REBEL, aligned), each covers up to 4096 runs;
-  // elsewhere every run is one. A larger fan-out would still reach the device —
-  // V2VBatch::submit splits a batch at that cap — but where that stops beating
-  // the host bounce below is unmeasured, so a fan-out past the cap takes the
-  // bounce.
+  // Strided copy: route to the on-device v2v engine unless the host bounce
+  // below is cheaper (strided_v2v_stays_on_device has the measured rule).
   if (rbln_src.sizes() == rbln_dst.sizes() &&
       rbln_src.scalar_type() == rbln_dst.scalar_type() &&
       rbln_src.device() == rbln_dst.device()) {
-    if (strided_v2v_descriptor_count(rbln_dst, rbln_src) <=
-        ::rbln::kMaxV2VMultiCopies) {
+    if (strided_v2v_stays_on_device(rbln_dst, rbln_src)) {
       strided_v2v_copy(rbln_dst, rbln_src, "aten::copy_");
       return;
     }

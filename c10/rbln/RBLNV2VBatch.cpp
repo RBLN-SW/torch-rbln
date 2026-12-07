@@ -40,23 +40,22 @@ std::optional<StridedPlan> plan_strided(
     c10::IntArrayRef src_byte_strides,
     c10::IntArrayRef dst_byte_strides,
     std::optional<V2VAllocOffsets> alloc_offsets) {
-  const auto aligned = [](int64_t v) { return v % kStridedAlign == 0; };
   const auto chunk = static_cast<int64_t>(inner_block_bytes);
   if (outer_sizes.empty() || dst == nullptr || src == nullptr || chunk <= 0 ||
-      outer_sizes.size() != src_byte_strides.size() ||
-      outer_sizes.size() != dst_byte_strides.size() || !aligned(chunk) ||
-      !alloc_offsets || !aligned(alloc_offsets->dst) ||
-      !aligned(alloc_offsets->src)) {
+      !v2v_descriptors_aligned(
+          inner_block_bytes,
+          outer_sizes,
+          src_byte_strides,
+          dst_byte_strides,
+          alloc_offsets)) {
     return std::nullopt;
   }
   for (size_t d = 0; d < outer_sizes.size(); ++d) {
     if (outer_sizes[d] <= 0) {
       return std::nullopt;
     }
-    // A size-1 dim is never walked, so its stride is free (any value is legal).
     if (outer_sizes[d] > 1 &&
-        (src_byte_strides[d] < 0 || dst_byte_strides[d] < 0 ||
-         !aligned(src_byte_strides[d]) || !aligned(dst_byte_strides[d]))) {
+        (src_byte_strides[d] < 0 || dst_byte_strides[d] < 0)) {
       return std::nullopt;
     }
   }
@@ -121,6 +120,29 @@ size_t v2v_descriptor_count(
     n *= s;
   }
   return static_cast<size_t>(std::max<int64_t>(n, 0));
+}
+
+bool v2v_descriptors_aligned(
+    size_t inner_block_bytes,
+    c10::IntArrayRef outer_sizes,
+    c10::IntArrayRef src_byte_strides,
+    c10::IntArrayRef dst_byte_strides,
+    std::optional<V2VAllocOffsets> alloc_offsets) {
+  const auto aligned = [](int64_t v) { return v % kStridedAlign == 0; };
+  if (outer_sizes.size() != src_byte_strides.size() ||
+      outer_sizes.size() != dst_byte_strides.size() ||
+      !aligned(static_cast<int64_t>(inner_block_bytes)) || !alloc_offsets ||
+      !aligned(alloc_offsets->dst) || !aligned(alloc_offsets->src)) {
+    return false;
+  }
+  for (size_t d = 0; d < outer_sizes.size(); ++d) {
+    // A size-1 dim is never walked, so its stride is free (any value is legal).
+    if (outer_sizes[d] > 1 &&
+        (!aligned(src_byte_strides[d]) || !aligned(dst_byte_strides[d]))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 struct V2VBatch::Impl {
@@ -274,9 +296,10 @@ void V2VBatch::submit() {
       if (begin == 0 && end == strided.size()) {
         memcpy_v2v_strided_multi(strided);
       } else {
-        memcpy_v2v_strided_multi(std::vector<V2VStridedCopyOp>(
-            strided.begin() + static_cast<std::ptrdiff_t>(begin),
-            strided.begin() + static_cast<std::ptrdiff_t>(end)));
+        memcpy_v2v_strided_multi(
+            std::vector<V2VStridedCopyOp>(
+                strided.begin() + static_cast<std::ptrdiff_t>(begin),
+                strided.begin() + static_cast<std::ptrdiff_t>(end)));
       }
     } catch (const c10::Error& e) {
       c10::rbln::prof::record_bounce(
@@ -314,9 +337,10 @@ void V2VBatch::submit() {
         memcpy_v2v_multi(
             all); // whole batch fits one call — submit it as is, no copy
       } else {
-        memcpy_v2v_multi(std::vector<V2VCopyOp>(
-            all.begin() + static_cast<std::ptrdiff_t>(begin),
-            all.begin() + static_cast<std::ptrdiff_t>(end)));
+        memcpy_v2v_multi(
+            std::vector<V2VCopyOp>(
+                all.begin() + static_cast<std::ptrdiff_t>(begin),
+                all.begin() + static_cast<std::ptrdiff_t>(end)));
       }
       return;
     } catch (const c10::Error& e) {

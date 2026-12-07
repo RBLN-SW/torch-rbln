@@ -1,10 +1,13 @@
 #include <ATen/native/rbln/RBLNStridedV2V.h>
 
+#include <ATen/EmptyTensor.h>
 #include <ATen/native/rbln/RBLNStrideUtils.h>
 #include <ATen/native/rbln/RBLNTensorUtils.h>
 #include <c10/rbln/RBLNFallbackConfig.h>
+#include <c10/rbln/RBLNFunctions.h>
 #include <c10/rbln/RBLNLogging.h>
 #include <c10/util/Exception.h>
+#include <rebel/runtime/api/rbln_runtime_api.h>
 
 #include <cstdint>
 #include <functional>
@@ -154,18 +157,54 @@ void strided_v2v_copy(
       alloc_offsets(dst, src));
 }
 
-size_t strided_v2v_descriptor_count(
-    const at::Tensor& dst,
-    const at::Tensor& src) {
+namespace {
+
+// CR13, fp16 copy_ sweep (32-100 B and 4 KiB runs, spans to 256 MiB): device
+// ~130 us + ~12 us per unaligned descriptor, bounce ~125 us + ~52 us per MiB
+// moved. Break-even is ~230 KiB per descriptor; 128 KiB keeps a margin.
+constexpr size_t kMaxUnalignedDeviceDescriptors = 8;
+constexpr size_t kMaxBounceBytesPerDescriptor = size_t{128} * 1024;
+
+size_t span_bytes(const at::Tensor& t) {
+  return at::detail::computeStorageNbytes(
+      t.sizes(), t.strides(), t.element_size());
+}
+
+} // namespace
+
+bool strided_v2v_stays_on_device(const at::Tensor& dst, const at::Tensor& src) {
+  if (is_same_view(dst, src)) {
+    return true;
+  }
   const auto desc = describe_strided_v2v(dst, src);
-  return c10::rbln::v2v_descriptor_count(
+  const auto offsets = alloc_offsets(dst, src);
+  const size_t count = c10::rbln::v2v_descriptor_count(
       dst.data_ptr(),
       src.data_ptr(),
       desc.inner_block_bytes,
       c10::IntArrayRef(desc.outer_sizes),
       c10::IntArrayRef(desc.src_byte_strides),
       c10::IntArrayRef(desc.dst_byte_strides),
-      alloc_offsets(dst, src));
+      offsets);
+  // V2VBatch::submit would split past this cap, but where that stops beating
+  // the bounce is unmeasured.
+  if (count > ::rbln::kMaxV2VMultiCopies) {
+    return false;
+  }
+  if (count <= kMaxUnalignedDeviceDescriptors ||
+      !c10::rbln::memcpy_v2v_strided_supported(dst.device().index()) ||
+      c10::rbln::v2v_descriptors_aligned(
+          desc.inner_block_bytes,
+          c10::IntArrayRef(desc.outer_sizes),
+          c10::IntArrayRef(desc.src_byte_strides),
+          c10::IntArrayRef(desc.dst_byte_strides),
+          offsets)) {
+    return true;
+  }
+  const size_t dst_bytes = dst.is_contiguous()
+      ? static_cast<size_t>(dst.numel()) * dst.element_size()
+      : 2 * span_bytes(dst);
+  return span_bytes(src) + dst_bytes > count * kMaxBounceBytesPerDescriptor;
 }
 
 void strided_v2v_copy(

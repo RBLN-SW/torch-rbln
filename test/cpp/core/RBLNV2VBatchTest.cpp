@@ -710,6 +710,32 @@ TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
   c10::rbln::free(dst);
 }
 
+TEST(RBLNV2VDescriptorsAlignedTest, NeedsChunkStridesAndOffsetsAligned) {
+  const auto aligned = [](size_t inner,
+                          const std::vector<int64_t>& sizes,
+                          const std::vector<int64_t>& src_bs,
+                          const std::vector<int64_t>& dst_bs,
+                          int64_t dst_offset = 0) {
+    return c10::rbln::v2v_descriptors_aligned(
+        inner,
+        sizes,
+        src_bs,
+        dst_bs,
+        c10::rbln::V2VAllocOffsets{.dst = dst_offset, .src = 0});
+  };
+  EXPECT_TRUE(aligned(256, {64}, {512}, {256}));
+  EXPECT_TRUE(aligned(256, {64}, {512}, {512}));
+  EXPECT_FALSE(aligned(64, {64}, {2048}, {64}));
+  EXPECT_FALSE(aligned(128, {64}, {192}, {128}));
+  EXPECT_FALSE(aligned(128, {64}, {256}, {128}, 64));
+  EXPECT_TRUE(aligned(128, {1, 64}, {3, 256}, {5, 128}));
+  EXPECT_FALSE(c10::rbln::v2v_descriptors_aligned(
+      128,
+      std::vector<int64_t>{64},
+      std::vector<int64_t>{256},
+      std::vector<int64_t>{128}));
+}
+
 // A walk longer than one descriptor's 4096 chunks splits across descriptors
 // and still lands every row.
 TEST_F(RBLNV2VBatchTest, StridedWalkPastOneDescriptor) {
