@@ -463,6 +463,13 @@ void tensor_copy_from_rbln_to_cpu(
       batch.submit();
       return;
     }
+    const auto span_nbytes = at::detail::computeStorageNbytes(
+        rbln_src.sizes(), rbln_src.strides(), rbln_src.element_size());
+    if (span_nbytes >
+        static_cast<size_t>(rbln_src.numel()) * rbln_src.element_size()) {
+      c10::rbln::prof::record_bounce(
+          c10::rbln::prof::BounceSite::kRbln2CpuStaging, span_nbytes);
+    }
     RBLN_LOG_DEBUG("Creating CPU copy of RBLN src");
     const auto cpu_src =
         at::native::rbln::get_cpu_copy_of_rbln_tensor(rbln_src);
@@ -530,12 +537,14 @@ void tensor_copy_from_rbln_to_rbln(
   // that round-trips host — v2h (get_cpu_copy_of_rbln_tensor) then h2v (the
   // headline "hidden host bounce", e.g. #94 KV partial-block copy). The direct
   // and on-device strided-v2v paths above both return first, so this
-  // fall-through always means a real host bounce. Count incident + bytes;
+  // fall-through always means a real host bounce. Count incident + the v2h
+  // bytes (the src's whole stride span, see get_cpu_copy_of_rbln_tensor);
   // IndirectD2DGuard suppresses the inner cpu->rbln staging counters so it is
   // not double-counted.
   c10::rbln::prof::record_bounce(
       c10::rbln::prof::BounceSite::kRbln2RblnIndirect,
-      static_cast<uint64_t>(rbln_src.numel()) * rbln_src.element_size());
+      at::detail::computeStorageNbytes(
+          rbln_src.sizes(), rbln_src.strides(), rbln_src.element_size()));
   RBLN_LOG_DEBUG("Creating CPU copy of RBLN src");
   const auto cpu_src = at::native::rbln::get_cpu_copy_of_rbln_tensor(rbln_src);
 
@@ -923,6 +932,8 @@ void _foreach_copy__rbln(
   // Cross-pair aliasing would make the batch's reordering observable; fall back
   // to an ordered copy_ loop. The common disjoint scatter keeps the fast path.
   if (foreach_copy_reorder_unsafe(self, src)) {
+    c10::rbln::prof::record_bounce(
+        c10::rbln::prof::BounceSite::kForeachCopyListOverlap, 0);
     for (size_t i = 0; i < self.size(); ++i) {
       self[i].copy_(src[i], non_blocking);
     }
@@ -969,6 +980,10 @@ void _foreach_copy__rbln(
     const bool convertible = dst.scalar_type() == s.scalar_type() &&
         dst.sizes() == s.sizes() && dst.numel() > 0;
     if (!convertible) {
+      if (dst.numel() > 0) {
+        c10::rbln::prof::record_bounce(
+            c10::rbln::prof::BounceSite::kForeachCopyPairConvert, 0);
+      }
       dst.copy_(s, non_blocking);
       continue;
     }
@@ -988,6 +1003,8 @@ void _foreach_copy__rbln(
     }
     if (overlap == at::MemOverlap::TooHard &&
         view_may_self_overlap(dst.sizes(), dst.strides())) {
+      c10::rbln::prof::record_bounce(
+          c10::rbln::prof::BounceSite::kForeachCopyPairSelfOverlap, 0);
       dst.copy_(s, non_blocking);
       continue;
     }
@@ -1036,6 +1053,14 @@ void _foreach_copy__rbln(
       }
       v2h_copy(dst, s, v2h_batch);
     } else {
+      if (dst_dev && src_dev) {
+        c10::rbln::prof::record_bounce(
+            c10::rbln::prof::BounceSite::kForeachCopyPairCrossDevice, 0);
+      } else if (
+          (dst_dev || src_dev) && !contig_pair && !host_side_pinned_async) {
+        c10::rbln::prof::record_bounce(
+            c10::rbln::prof::BounceSite::kForeachCopyPairNoncontigHost, 0);
+      }
       dst.copy_(s, non_blocking);
     }
   }

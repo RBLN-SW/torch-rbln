@@ -69,6 +69,8 @@ void V2VBatch::submit() {
     RBLN_LOG_DEBUG(
         "V2VBatch::submit draining {} entries (per-entry, cross-device)",
         all.size());
+    c10::rbln::prof::record_bounce(
+        c10::rbln::prof::BounceSite::kV2VBatchMixedDevice, 0);
     for (const auto& e : all) {
       memcpy_v2v(e.dst, e.src, e.nbytes);
     }

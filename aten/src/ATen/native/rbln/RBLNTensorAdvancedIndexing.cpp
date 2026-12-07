@@ -19,6 +19,7 @@
 #include <ATen/ops/where.h>
 #include <c10/rbln/RBLNFallbackConfig.h>
 #include <c10/rbln/RBLNLogging.h>
+#include <c10/rbln/RBLNProfiler.h>
 #include <c10/rbln/RBLNV2VBatch.h>
 
 #include <array>
@@ -622,6 +623,8 @@ at::Tensor& index_copy_out_rbln(
       c10::str(source.strides()),
       has_duplicate_index);
   if (has_duplicate_index) {
+    c10::rbln::prof::record_bounce(
+        c10::rbln::prof::BounceSite::kIndexCopyDuplicateRuns, 0);
     for (const auto& run : runs) {
       auto src_view = source.narrow(axis, run.pos, run.length);
       auto dst_view = out.narrow(axis, run.value, run.length);

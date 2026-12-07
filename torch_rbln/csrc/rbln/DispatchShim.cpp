@@ -1206,7 +1206,7 @@ static void bounce_site_capture(uint8_t site) noexcept {
   if (!g_trace_enabled.load(std::memory_order_relaxed)) {
     return;
   }
-  static constexpr std::array<const char*, 8> kNames = {
+  static constexpr std::array<const char*, 17> kNames = {
       "copy_d2d_host_bounce",
       "copy_h2d_staging",
       "copy_h2d_noncontig_dst",
@@ -1214,7 +1214,16 @@ static void bounce_site_capture(uint8_t site) noexcept {
       "host_batch_to_per_entry",
       "nb_copy_sync_non_direct",
       "nb_copy_sync_pageable_host",
-      "nb_copy_sync_cross_device"};
+      "nb_copy_sync_cross_device",
+      "copy_d2h_staging",
+      "v2v_cross_device",
+      "v2v_batch_mixed_device",
+      "foreach_copy_list_overlap",
+      "foreach_copy_pair_convert",
+      "foreach_copy_pair_self_overlap",
+      "foreach_copy_pair_cross_device",
+      "foreach_copy_pair_noncontig_host",
+      "index_copy_dup_runs"};
   static_assert(
       kNames.size() == c10::rbln::prof::kNumBounceSites,
       "bounce site names must match the BounceSite enum");

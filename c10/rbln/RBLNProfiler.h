@@ -52,6 +52,23 @@ enum class BounceSite : uint8_t {
                         // (RBLNCopy.cpp)
   kNonBlockingCrossDevice, // copy_(non_blocking): cross-device v2v -> sync
                            // (RBLNFunctions.cpp)
+  kRbln2CpuStaging, // copy_: non-direct rbln src whose stride span exceeds
+                    // its elements staged to host + cpu copy (RBLNCopy.cpp)
+  kV2VCrossDevice, // memcpy_v2v across devices -> v2h + h2v via host
+                   // (RBLNFunctions.cpp)
+  kV2VBatchMixedDevice, // V2VBatch spanning devices -> per-entry
+                        // (RBLNV2VBatch.cpp)
+  kForeachCopyListOverlap, // _foreach_copy_: cross-pair overlap -> whole
+                           // list per-pair (RBLNCopy.cpp)
+  kForeachCopyPairConvert, // _foreach_copy_: dtype/shape differ -> per-pair
+  kForeachCopyPairSelfOverlap, // _foreach_copy_: dst may self-overlap ->
+                               // per-pair
+  kForeachCopyPairCrossDevice, // _foreach_copy_: v2v across devices ->
+                               // per-pair
+  kForeachCopyPairNoncontigHost, // _foreach_copy_: non-contiguous h2v/v2h ->
+                                 // per-pair
+  kIndexCopyDuplicateRuns, // index_copy_: duplicate index -> one v2v submit
+                           // per run (RBLNTensorAdvancedIndexing.cpp)
   kNumBounceSites,
 };
 

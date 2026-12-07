@@ -1,5 +1,6 @@
 #include <c10/core/DeviceGuard.h>
 #include <c10/rbln/RBLNFunctions.h>
+#include <c10/rbln/RBLNProfiler.h>
 #include <c10/rbln/RBLNV2VBatch.h>
 #include <gtest/gtest.h>
 
@@ -130,6 +131,11 @@ TEST_F(RBLNV2VBatchTest, CrossDeviceFallback) {
   ASSERT_NE(dst1, nullptr);
   c10::rbln::memcpy_h2v(dst1, dst_initial.data(), n);
 
+  namespace prof = c10::rbln::prof;
+  const auto mixed =
+      static_cast<size_t>(prof::BounceSite::kV2VBatchMixedDevice);
+  const auto xdev = static_cast<size_t>(prof::BounceSite::kV2VCrossDevice);
+  const auto before = prof::dump_bounces();
   {
     c10::rbln::V2VBatch batch;
     batch.enqueue(dst0, src, n); // same-device (device 0)
@@ -138,6 +144,10 @@ TEST_F(RBLNV2VBatchTest, CrossDeviceFallback) {
     batch.submit();
     EXPECT_EQ(batch.pending_count(), 0u);
   }
+  const auto after = prof::dump_bounces();
+  EXPECT_EQ(after.count[mixed] - before.count[mixed], 1u);
+  EXPECT_EQ(after.count[xdev] - before.count[xdev], 1u);
+  EXPECT_EQ(after.bytes[xdev] - before.bytes[xdev], n);
 
   std::vector<int8_t> dst0_host(n);
   std::vector<int8_t> dst1_host(n);

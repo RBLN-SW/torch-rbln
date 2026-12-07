@@ -100,11 +100,20 @@ _BOUNCE_SITES: tuple[tuple[str, str], ...] = (
     ("nb_copy_sync_non_direct", "copy_(non_blocking): non-direct copy ran blocking"),
     ("nb_copy_sync_pageable_host", "copy_(non_blocking): pageable host side ran blocking"),
     ("nb_copy_sync_cross_device", "copy_(non_blocking): cross-device v2v ran blocking"),
+    ("copy_d2h_staging", "copy_: non-direct rbln src staged to host before the cpu copy"),
+    ("v2v_cross_device", "device->device copy across devices round-tripped host"),
+    ("v2v_batch_mixed_device", "v2v batch spanning devices -> per-entry"),
+    ("foreach_copy_list_overlap", "_foreach_copy_: pairs overlap -> whole list per-pair"),
+    ("foreach_copy_pair_convert", "_foreach_copy_: dtype/shape differ -> per-pair"),
+    ("foreach_copy_pair_self_overlap", "_foreach_copy_: dst may overlap itself -> per-pair"),
+    ("foreach_copy_pair_cross_device", "_foreach_copy_: pair across devices -> per-pair"),
+    ("foreach_copy_pair_noncontig_host", "_foreach_copy_: non-contiguous h2v/v2h pair -> per-pair"),
+    ("index_copy_dup_runs", "index_copy_: duplicate index -> one v2v submit per run"),
 )
 # Which sites are genuine host round-trips. The rest are not: they already move
 # host<->device (or stay device-side), so the incident is a lost batching or async
 # win (a copy demotion), not an added bounce.
-_HOST_BOUNCE_SITES = (0, 1, 2)
+_HOST_BOUNCE_SITES = (0, 1, 2, 8, 9)
 _HOST_BOUNCE_NAMES = frozenset(_BOUNCE_SITES[i][0] for i in _HOST_BOUNCE_SITES)
 
 
@@ -153,6 +162,38 @@ _REMEDY: dict[str, str] = {
         "non_blocking copy_ between two devices ran blocking (cross-device v2v goes through host); "
         "keep producer and consumer on one device"
     ),
+    "copy_d2h_staging": (
+        "device->host copy of a non-contiguous view pulled the source's whole stride span to host first; "
+        "copy a contiguous source, or a view the strided v2h plan takes"
+    ),
+    "v2v_cross_device": (
+        "device->device copy between two devices went via host; keep producer and consumer on one device"
+    ),
+    "v2v_batch_mixed_device": (
+        "a batched v2v spanned several devices and ran per-entry; batch the copies of each device separately"
+    ),
+    "foreach_copy_list_overlap": (
+        "_foreach_copy_ pairs' byte ranges interleave (a src range meets another pair's dst range, e.g. "
+        "same-axis slices of one strided buffer), so the whole list ran as ordered copy_ calls; copy from and "
+        "into separate buffers, or split the call so no src range meets another pair's dst range"
+    ),
+    "foreach_copy_pair_convert": (
+        "_foreach_copy_ pair with a dtype or shape mismatch ran as its own copy_; match dtype and shape"
+    ),
+    "foreach_copy_pair_self_overlap": (
+        "_foreach_copy_ pair whose dst may write one address twice ran as its own copy_; use a dst without "
+        "self-overlapping strides"
+    ),
+    "foreach_copy_pair_cross_device": (
+        "_foreach_copy_ pair across two devices ran as its own copy_; keep both sides on one device"
+    ),
+    "foreach_copy_pair_noncontig_host": (
+        "_foreach_copy_ host<->device pair with a non-contiguous side ran as its own copy_; host batching is "
+        "contiguous-only"
+    ),
+    "index_copy_dup_runs": (
+        "index_copy_ with a duplicate index submitted one v2v per run instead of one batch; dedupe the index"
+    ),
     "cpu_fallback": (
         "op ran on CPU; prefer graph mode (torch.compile backend='rbln'), add a native rbln kernel, or fix "
         "an unsupported dtype -- host-only ops (argmax/sampling) are expected"
@@ -176,6 +217,15 @@ _FIX_SHORT: dict[str, str] = {
     "nb_copy_sync_non_direct": "contiguous, same shape/dtype",
     "nb_copy_sync_pageable_host": "pin the host tensor",
     "nb_copy_sync_cross_device": "keep both on one device",
+    "copy_d2h_staging": "contiguous src before .cpu()",
+    "v2v_cross_device": "keep both on one device",
+    "v2v_batch_mixed_device": "batch per device",
+    "foreach_copy_list_overlap": "keep src and dst ranges apart",
+    "foreach_copy_pair_convert": "match dtype and shape",
+    "foreach_copy_pair_self_overlap": "non-overlapping dst",
+    "foreach_copy_pair_cross_device": "keep both on one device",
+    "foreach_copy_pair_noncontig_host": "contiguous host pairs",
+    "index_copy_dup_runs": "dedupe the index",
     "cpu_fallback": "graph mode, or a supported dtype",
     "recompile": "stabilize shapes, or graph mode",
     "v2v_slow": "establish device residency first",
@@ -511,14 +561,19 @@ def _fyi(note: str) -> str:
     return f"fyi: {note}" if note else ""
 
 
+# Display-only trim (the 'host_bounce/' prefix already carries "copy"/"bounce", and
+# these are the widest table cell); dump/data keys are unchanged.
+_SITE_LABELS = {
+    "copy_d2d_host_bounce": "d2d_copy",
+    "copy_h2d_staging": "h2d_staging",
+    "copy_h2d_noncontig_dst": "h2d_noncontig_dst",
+    "copy_d2h_staging": "d2h_staging",
+}
+_LABEL_SITES = {v: k for k, v in _SITE_LABELS.items()}
+
+
 def _site_label(name: str) -> str:
-    # Display-only trim (the 'host_bounce/' prefix already carries "copy"/"bounce", and
-    # these are the widest table cell); dump/data keys are unchanged.
-    return {
-        "copy_d2d_host_bounce": "d2d_copy",
-        "copy_h2d_staging": "h2d_staging",
-        "copy_h2d_noncontig_dst": "h2d_noncontig_dst",
-    }.get(name, name)
+    return _SITE_LABELS.get(name, name)
 
 
 def _thousands(n: int) -> str:
@@ -1173,6 +1228,7 @@ class RBLNExplain:
         if signal is None:
             return "\n".join(f"{f['signal']}: {f['fix']}" for f in fixes) or "no hidden overhead"
         key = signal.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+        key = _LABEL_SITES.get(key, key)
         if key in _REMEDY:
             return _REMEDY[key]
         rfix = dict(_RUNTIME_REASONS)
