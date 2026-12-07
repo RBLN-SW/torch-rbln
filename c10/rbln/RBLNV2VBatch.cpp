@@ -60,32 +60,36 @@ std::optional<StridedPlan> plan_strided(
       return std::nullopt;
     }
   }
-  // The largest outer dim (innermost on a tie) becomes the chunk walk, so a
+  int64_t total = 1;
+  for (int64_t n : outer_sizes) {
+    total *= n;
+  }
+  // Walk the valid dim with the fewest descriptors (innermost on a tie), so a
   // head-major -> token-major copy is one descriptor per head, not per token.
-  size_t k = outer_sizes.size() - 1;
+  std::optional<StridedPlan> best;
+  int64_t best_cost = 0;
   for (size_t d = 0; d < outer_sizes.size(); ++d) {
-    if (outer_sizes[d] > outer_sizes[k]) {
-      k = d;
+    const int64_t n = outer_sizes[d];
+    const int64_t s = src_byte_strides[d];
+    const int64_t t = dst_byte_strides[d];
+    // With both sides strided the runtime pays one descriptor per chunk, no
+    // fewer than flat entries.
+    if (n < 2 || s < chunk || t < chunk || s >= kMaxStridedStride ||
+        t >= kMaxStridedStride || (s != chunk && t != chunk)) {
+      continue;
+    }
+    const int64_t planes = total / n;
+    const int64_t cost = planes *
+        ((n + kChunksPerStridedDescriptor - 1) / kChunksPerStridedDescriptor);
+    if (!best || cost <= best_cost) {
+      best = StridedPlan{.k = d, .plane_count = planes};
+      best_cost = cost;
     }
   }
-  const int64_t s = src_byte_strides[k];
-  const int64_t t = dst_byte_strides[k];
-  // With both sides strided the runtime pays one descriptor per chunk, no
-  // fewer than flat entries.
-  if (outer_sizes[k] < 2 || s < chunk || t < chunk || s >= kMaxStridedStride ||
-      t >= kMaxStridedStride || (s != chunk && t != chunk)) {
+  if (!best || !memcpy_v2v_strided_supported(get_torch_device_id(src))) {
     return std::nullopt;
   }
-  int64_t plane_count = 1;
-  for (size_t d = 0; d < outer_sizes.size(); ++d) {
-    if (d != k) {
-      plane_count *= outer_sizes[d];
-    }
-  }
-  if (!memcpy_v2v_strided_supported(get_torch_device_id(src))) {
-    return std::nullopt;
-  }
-  return StridedPlan{.k = k, .plane_count = plane_count};
+  return best;
 }
 } // namespace
 

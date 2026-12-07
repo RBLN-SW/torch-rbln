@@ -571,6 +571,63 @@ TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
   c10::rbln::free(dst);
 }
 
+// The largest dim (tokens) is strided on both sides, so the walk takes heads,
+// where src is contiguous.
+TEST_F(RBLNV2VBatchTest, StridedWalksSmallerContiguousDim) {
+  constexpr int64_t heads = 4;
+  constexpr int64_t tokens = 64;
+  constexpr int64_t row = 256;
+  constexpr size_t src_total = static_cast<size_t>(heads * tokens * row);
+  constexpr size_t dst_total = 2 * src_total;
+
+  std::vector<int8_t> src_host(src_total);
+  for (size_t i = 0; i < src_total; ++i)
+    src_host[i] = static_cast<int8_t>((i * 29 + (i >> 8) * 5) % 127);
+  std::vector<int8_t> dst_initial(dst_total, 0);
+
+  void* src = AllocAndCopyFromHost(src_host.data(), src_total);
+  void* dst = AllocAndCopyFromHost(dst_initial.data(), dst_total);
+
+  const std::vector<int64_t> outer_sizes = {heads, tokens};
+  const std::vector<int64_t> src_bs = {row, heads * row};
+  const std::vector<int64_t> dst_bs = {2 * tokens * row, 2 * row};
+  EXPECT_EQ(
+      c10::rbln::v2v_descriptor_count(
+          dst,
+          src,
+          row,
+          outer_sizes,
+          src_bs,
+          dst_bs,
+          c10::rbln::V2VAllocOffsets{.dst = 0, .src = 0}),
+      c10::rbln::memcpy_v2v_strided_supported(device_index_)
+          ? static_cast<size_t>(tokens)
+          : static_cast<size_t>(heads * tokens));
+
+  c10::rbln::V2VBatch batch;
+  batch.enqueue_strided(
+      dst,
+      src,
+      row,
+      outer_sizes,
+      src_bs,
+      dst_bs,
+      c10::rbln::V2VAllocOffsets{.dst = 0, .src = 0});
+  batch.submit();
+
+  std::vector<int8_t> expected(dst_total, 0);
+  for (int64_t h = 0; h < heads; ++h)
+    for (int64_t t = 0; t < tokens; ++t)
+      std::copy_n(
+          &src_host[(t * heads + h) * row],
+          row,
+          &expected[(h * 2 * tokens + 2 * t) * row]);
+  EXPECT_EQ(CopyToHost(dst, dst_total), expected);
+
+  c10::rbln::free(src);
+  c10::rbln::free(dst);
+}
+
 // The count follows the runtime's descriptor limits: one per plane when one
 // side is contiguous and everything is 128 B aligned, one per run otherwise.
 TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
@@ -612,6 +669,19 @@ TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
   EXPECT_EQ(count(4, {1024, 1024}, {4, 4096}, {4096, 4}), 1024u * 1024u);
   // both sides strided
   EXPECT_EQ(count(256, {64}, {512}, {512}), 64u);
+  // largest dim strided on both sides, a smaller one contiguous on src
+  EXPECT_EQ(
+      count(
+          256, {8, 1024}, {256, int64_t{8} * 256}, {int64_t{2048} * 256, 512}),
+      strided ? 1024u : 8192u);
+  // past 4096 chunks the smaller dim needs fewer descriptors
+  EXPECT_EQ(
+      count(
+          128,
+          {5000, 4096},
+          {128, int64_t{5000} * 128},
+          {int64_t{4096} * 128, 128}),
+      strided ? 5000u : 5000u * 4096u);
   // misaligned stride
   EXPECT_EQ(count(128, {64}, {192}, {128}), 64u);
   // misaligned offset into the allocation

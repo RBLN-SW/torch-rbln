@@ -72,10 +72,10 @@ class C10_RBLN_API V2VBatch {
    * enqueue(dst, src, inner_block_bytes).
    *
    * Where the runtime can run the copy as strided descriptors (see
-   * v2v_descriptor_count), the largest outer dim (innermost on a tie) is
-   * forwarded as descriptors of up to 4096 chunks and only the other dims are
-   * walked here. Otherwise, or without `alloc_offsets`, this expands into
-   * `prod(outer_sizes)` flat entries.
+   * v2v_descriptor_count), the outer dim that needs the fewest descriptors
+   * (innermost on a tie) is forwarded as descriptors of up to 4096 chunks and
+   * only the other dims are walked here. Otherwise, or without
+   * `alloc_offsets`, this expands into `prod(outer_sizes)` flat entries.
    *
    * The IntArrayRefs are read during this call only; the caller does not need
    * to keep them alive past return.
