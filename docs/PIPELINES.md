@@ -172,7 +172,11 @@ is off by default. The reporting step uses the `GIT_PAT` secret, which needs
 `CRCR_NIGHTLY_ENABLED=true` in the nightly pipeline's upload step environment.
 
 The report uses the PyTorch commit recorded in the selected wheel. It includes
-wheel build failures when that commit is available. Without a verified commit,
+wheel build failures when that commit is available. With reporting enabled, the
+test steps also write JUnit reports, and the report carries their passed,
+failed, and skipped counts. It omits the counts when a test step has no complete
+JUnit reports. The dashboard links to the GitHub workflow run, which shows the
+same counts. The test logs stay in Obedients. Without a verified commit,
 the report step sends no result and fails. The report step also waits for the
 GitHub workflow that sends the result and fails if that workflow does not
 succeed. A reporting error fails the nightly build even when the build and tests

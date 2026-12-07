@@ -234,6 +234,14 @@ if [[ "${BUILDKITE_PARALLEL_JOB_COUNT:-1}" -gt 1 ]]; then
   shard=(--shard="$((BUILDKITE_PARALLEL_JOB + 1))/${BUILDKITE_PARALLEL_JOB_COUNT}")
 fi
 
+# The nightly CRCR report reads the test counts from these files.
+serial_junit=()
+parallel_junit=()
+if [[ "${CRCR_NIGHTLY_ENABLED:-false}" == "true" && "${BUILDKITE_BRANCH:-}" == "main" ]]; then
+  serial_junit=(--junit-xml=test-reports/junit-serial.xml)
+  parallel_junit=(--junit-xml=test-reports/junit-parallel.xml)
+fi
+
 echo "--- Running ${test_suite} suite, ${test_dir}, serial tests"
 pytest_exit_code=0
 env \
@@ -244,6 +252,7 @@ env \
       "${test_dir}" \
       -m "${selection} and serial" \
       "${serial_report[@]}" \
+      "${serial_junit[@]}" \
       "${shard[@]}" \
       --numprocesses=1 \
   || pytest_exit_code=$?
@@ -262,6 +271,7 @@ env \
       "${test_dir}" \
       -m "${selection} and (not serial)" \
       "${parallel_report[@]}" \
+      "${parallel_junit[@]}" \
       "${shard[@]}" \
       --numprocesses="${num_workers}" \
       --dist=worksteal \
@@ -276,6 +286,15 @@ if [[ "${test_suite}" == "ops" ]]; then
   if ! buildkite-agent artifact upload \
     "test-reports/${test_suite}-*.json"; then
     echo "Could not upload the CPU fallback reports" >&2
+  fi
+fi
+
+if [[ "${#serial_junit[@]}" -gt 0 ]]; then
+  echo "--- Uploading JUnit reports"
+  # The reports do not decide the step's result, so a failed upload does not fail it.
+  if ! buildkite-agent artifact upload \
+    "test-reports/junit-*.xml"; then
+    echo "Could not upload the JUnit reports" >&2
   fi
 fi
 
