@@ -95,9 +95,12 @@ class TestIndexRows(TestCase):
         self._run(lambda: got.index_put_((rows.to(DEVICE), cols.to(DEVICE)), v.to(DEVICE), accumulate=True))
         _eq(got, x.clone().index_put_((rows, cols), v, accumulate=True))
 
-    def test_logit_bias(self, device):  # noqa: ARG002
-        """vLLM's logit bias, ``logits[(req, tok)] += bias``: gather, add, put."""
-        x, bias = _values((_B, _V), torch.float16), _values((64,), torch.float16)
+    @parametrize("bias_dtype", [torch.float16, torch.float32])
+    def test_logit_bias(self, device, bias_dtype):  # noqa: ARG002
+        """vLLM's logit bias, ``logits[(req, tok)] += bias``: gather, add, put.
+        Upstream vLLM keeps the bias in fp32; ``+=`` keeps the fp16 logits dtype.
+        """
+        x, bias = _values((_B, _V), torch.float16), _values((64,), bias_dtype)
         rows, cols = _points(64)
         got = _to_dev(x)
         key = (rows.to(DEVICE), cols.to(DEVICE))
