@@ -10,6 +10,7 @@
 #include <ATen/native/rbln/RBLNTensorUtils.h>
 #include <ATen/ops/empty.h>
 #include <ATen/ops/empty_strided.h>
+#include <c10/rbln/RBLNFallbackConfig.h>
 #include <c10/rbln/RBLNFunctions.h>
 #include <c10/rbln/RBLNHostBatch.h>
 #include <c10/rbln/RBLNLogging.h>
@@ -606,6 +607,12 @@ void copy_impl_rbln_async(const at::Tensor& src, const at::Tensor& dst) {
     // The sync fallback drains in-flight async transfers in the runtime
     // (rbln_vmem_api).
     RBLN_LOG_DEBUG("Non-direct copy, falling back to sync");
+    if (dst.numel() > 0) {
+      c10::rbln::demote_non_blocking_copy(
+          c10::rbln::prof::BounceSite::kNonBlockingNonDirect,
+          "not a direct copy: shape, dtype or contiguity differ",
+          static_cast<uint64_t>(dst.numel()) * dst.element_size());
+    }
     copy_impl_rbln(src, dst);
     return;
   }
@@ -624,6 +631,10 @@ void copy_impl_rbln_async(const at::Tensor& src, const at::Tensor& dst) {
   if (host.device().is_cpu() && !c10::rbln::is_pinned_ptr(host.data_ptr())) {
     RBLN_LOG_DEBUG(
         "Pageable host tensor, downgrading non_blocking copy to sync");
+    c10::rbln::demote_non_blocking_copy(
+        c10::rbln::prof::BounceSite::kNonBlockingPageable,
+        "host tensor is not pinned",
+        nbytes);
     copy_impl_rbln(src, dst);
     return;
   }
@@ -1009,8 +1020,20 @@ void _foreach_copy__rbln(
       strided_v2v_copy(dst, s, v2v_batch);
       v2v_batched.emplace_back(dst, s);
     } else if (dst_dev && src_cpu && contig_pair && !host_side_pinned_async) {
+      if (non_blocking) {
+        c10::rbln::demote_non_blocking_copy(
+            c10::rbln::prof::BounceSite::kNonBlockingPageable,
+            "host tensor is not pinned",
+            static_cast<uint64_t>(dst.numel()) * dst.element_size());
+      }
       h2v_copy(dst, s, h2v_batch);
     } else if (src_dev && dst_cpu && contig_pair && !host_side_pinned_async) {
+      if (non_blocking) {
+        c10::rbln::demote_non_blocking_copy(
+            c10::rbln::prof::BounceSite::kNonBlockingPageable,
+            "host tensor is not pinned",
+            static_cast<uint64_t>(dst.numel()) * dst.element_size());
+      }
       v2h_copy(dst, s, v2h_batch);
     } else {
       dst.copy_(s, non_blocking);

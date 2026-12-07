@@ -635,6 +635,38 @@ class TestProfilerReportFormat(TestCase):
         self.assertLess(rep.index("host_bounce/d2d_copy"), rep.index("runtime/v2v_slow"))
         self.assertLess(rep.index("runtime/v2v_slow"), rep.index("dispatch/cpu_fallback"))
 
+    def test_copy_demotion_row(self):
+        # A demotion flips the marker and gets its own row, without the physical-d2h
+        # verdict or the >> witness line: it lost a batch or async overlap, it added no
+        # crossing.
+        dump = {
+            "wall_ns": 1_000_000,
+            "hidden_host_bounce": {
+                "by_site": {"nb_copy_sync_pageable_host": {"count": 3, "bytes": 48 * 1024}},
+                "total_count": 0,
+                "total_bytes": 0,
+            },
+            "copy_demotion": {"total_count": 3, "total_bytes": 48 * 1024},
+            "runtime_residency": {"available": False},
+            "dispatch": {"cpu_fallback": 0, "recompile_miss": 0},
+            "trace_by_op": {},
+            "notes": [],
+        }
+        o = types.SimpleNamespace()
+        o.dump = lambda: dump
+        o.verdict = types.MethodType(_prof.RBLNExplain.verdict, o)
+        v = o.verdict()
+        self.assertFalse(v["clean"])
+        self.assertEqual(v["copy_demotions"], 3)
+        rep = _prof.RBLNExplain.report(o)
+        self.assertIn("[overhead: 1 signal]", rep)
+        self.assertIn("copy_demotion/nb_copy_sync_pageable_host", rep)
+        self.assertIn("try: pin the host tensor", rep)
+        self.assertNotIn(">> physical d2h", rep)
+        self.assertNotIn("host_bounce/", rep)
+        del dump["copy_demotion"]  # a dump saved before the key existed
+        self.assertEqual(o.verdict()["copy_demotions"], 3)
+
 
 class TestProfilerRegionSafety(TestCase):
     """Regions own process-global instrumentation, so they must not overlap. A guard
@@ -708,6 +740,15 @@ class TestProfilerRuntimeContract(TestCase):
         p._trace_by_op, p._rt_timing, p._wall_ns = {}, None, 1
         drifted = len(_RUNTIME_REASONS) + 1  # runtime enum grew past what this build names
         p._rt = {"hidden_count": [0] * drifted, "hidden_bytes": [0] * drifted}
+        with self.assertRaisesRegex(RuntimeError, "out of sync"):
+            p.dump()
+
+    def test_dump_fails_fast_on_bounce_site_drift(self):
+        p = torch.rbln.explain()
+        p._bounces = [(0, 0)] * (len(_BOUNCE_SITES) + 1)
+        p._dispatch = (0, 0, 0, 0, 0, 0, 0)
+        p._fallback_by_op, p._recompile_by_op, p._fallback_reasons_by_op = {}, {}, {}
+        p._trace_by_op, p._rt_timing, p._wall_ns, p._rt = {}, None, 1, None
         with self.assertRaisesRegex(RuntimeError, "out of sync"):
             p.dump()
 

@@ -57,4 +57,17 @@ bool is_fallback_disabled(const std::string& category) {
   return fallback_disabled;
 }
 
+void demote_non_blocking_copy(
+    prof::BounceSite site,
+    std::string_view reason,
+    uint64_t nbytes) {
+  RBLN_CHECK(
+      !is_fallback_disabled("non_blocking_copy"),
+      "non_blocking copy cannot run asynchronously ({}); remove "
+      "'non_blocking_copy' from TORCH_RBLN_DISABLE_FALLBACK to let it run as a "
+      "blocking copy",
+      reason);
+  prof::record_bounce(site, nbytes);
+}
+
 } // namespace c10::rbln

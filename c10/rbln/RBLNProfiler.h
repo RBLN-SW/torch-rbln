@@ -33,7 +33,8 @@
 namespace c10::rbln::prof {
 
 // One class of hidden host-bounce / fallback incident. Each is a cold branch
-// confirmed (file:line) to already pay a host round-trip or staging alloc.
+// confirmed (file:line) to already pay a host round-trip, a staging alloc, or
+// a sync copy / per-entry submit in place of a batched or async one.
 enum class BounceSite : uint8_t {
   kRbln2RblnIndirect =
       0, // copy_: non-direct v2v -> v2h + h2v host bounce   (RBLNCopy.cpp)
@@ -45,6 +46,12 @@ enum class BounceSite : uint8_t {
                        // (RBLNV2VBatch.cpp)
   kHostBatchToPerEntry, // batched h2v/v2h_multi rejected -> per-entry
                         // (RBLNHostBatch.cpp)
+  kNonBlockingNonDirect, // copy_(non_blocking): non-direct -> sync
+                         // (RBLNCopy.cpp)
+  kNonBlockingPageable, // copy_(non_blocking): pageable host side -> sync
+                        // (RBLNCopy.cpp)
+  kNonBlockingCrossDevice, // copy_(non_blocking): cross-device v2v -> sync
+                           // (RBLNFunctions.cpp)
   kNumBounceSites,
 };
 

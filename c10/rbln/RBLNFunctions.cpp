@@ -1,5 +1,6 @@
 #include <ATen/ATen.h>
 #include <c10/rbln/DeviceMappingManager.h>
+#include <c10/rbln/RBLNFallbackConfig.h>
 #include <c10/rbln/RBLNFunctions.h>
 #include <c10/rbln/RBLNLogging.h>
 #include <c10/util/CallOnce.h>
@@ -1158,6 +1159,10 @@ void memcpy_v2v_async(
     // a host bounce, which we cannot do async without owning a buffer past
     // return.
     RBLN_LOG_DEBUG("Cross-device v2v, falling back to sync memcpy_v2v");
+    demote_non_blocking_copy(
+        prof::BounceSite::kNonBlockingCrossDevice,
+        "src and dst are on different devices",
+        nbytes);
     memcpy_v2v(rbln_dst_data, rbln_src_data, nbytes);
     return;
   }
