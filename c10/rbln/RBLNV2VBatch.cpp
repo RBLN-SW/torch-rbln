@@ -296,10 +296,9 @@ void V2VBatch::submit() {
       if (begin == 0 && end == strided.size()) {
         memcpy_v2v_strided_multi(strided);
       } else {
-        memcpy_v2v_strided_multi(
-            std::vector<V2VStridedCopyOp>(
-                strided.begin() + static_cast<std::ptrdiff_t>(begin),
-                strided.begin() + static_cast<std::ptrdiff_t>(end)));
+        memcpy_v2v_strided_multi(std::vector<V2VStridedCopyOp>(
+            strided.begin() + static_cast<std::ptrdiff_t>(begin),
+            strided.begin() + static_cast<std::ptrdiff_t>(end)));
       }
     } catch (const c10::Error& e) {
       c10::rbln::prof::record_bounce(
@@ -337,10 +336,9 @@ void V2VBatch::submit() {
         memcpy_v2v_multi(
             all); // whole batch fits one call — submit it as is, no copy
       } else {
-        memcpy_v2v_multi(
-            std::vector<V2VCopyOp>(
-                all.begin() + static_cast<std::ptrdiff_t>(begin),
-                all.begin() + static_cast<std::ptrdiff_t>(end)));
+        memcpy_v2v_multi(std::vector<V2VCopyOp>(
+            all.begin() + static_cast<std::ptrdiff_t>(begin),
+            all.begin() + static_cast<std::ptrdiff_t>(end)));
       }
       return;
     } catch (const c10::Error& e) {
