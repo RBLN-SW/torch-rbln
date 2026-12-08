@@ -38,6 +38,7 @@ enum RtIdx : std::uint8_t {
   // reordering silently remaps every existing reader's columns.
   RT_V2H_MULTI,
   RT_H2V_MULTI,
+  RT_V2V_STRIDED_MULTI,
   RT_N
 };
 static_assert(
@@ -1442,7 +1443,7 @@ void memcpy_v2v_strided_multi(const std::vector<V2VStridedCopyOp>& copies) {
   if (copies.empty()) {
     return;
   }
-  RtTimer _rt(RT_V2V_MULTI);
+  RtTimer _rt(RT_V2V_STRIDED_MULTI);
   std::vector<::rbln::V2VStridedCopy> rbln_copies;
   rbln_copies.reserve(copies.size());
   for (const auto& c : copies) {

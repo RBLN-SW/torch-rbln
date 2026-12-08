@@ -517,7 +517,7 @@ class TestStridedEngineRoute(TestCase):
             dst.copy_(src)
         report = p.dump()
         self.assertEqual(int(report["hidden_host_bounce"]["total_count"]), 0)
-        self.assertIn("v2v_multi", report["rebel_runtime"]["by_primitive"])
+        self.assertIn("v2v_strided_multi", report["rebel_runtime"]["by_primitive"])
         runtime = report["runtime_residency"]
         if not runtime.get("available"):
             self.skipTest("this runtime build does not report its host transfers")
@@ -563,6 +563,7 @@ class TestUnalignedRunRoute(TestCase):
         bounce = report["hidden_host_bounce"]["by_site"]["copy_d2d_host_bounce"]
         self.assertEqual(int(bounce["count"]), 1)
         self.assertNotIn("v2v_multi", report["rebel_runtime"]["by_primitive"])
+        self.assertNotIn("v2v_strided_multi", report["rebel_runtime"]["by_primitive"])
 
     def test_aligned_runs_stay_on_device(self):
         report = self._copy(1024, 64)

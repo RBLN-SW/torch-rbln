@@ -948,10 +948,10 @@ C10_RBLN_API uint64_t release_offload_temp_storage();
  * region flips it on for its duration. ``rt_timing_get`` fills
  * ``2 * kRtTimingN`` uint64 slots as ``[ns, calls]`` per primitive (order
  * matches the internal RtIdx enum: v2v, v2v_multi, borrow, acquire, return,
- * v2h, h2v, v2h_multi, h2v_multi). New primitives are appended so existing slot
- * indices stay put.
+ * v2h, h2v, v2h_multi, h2v_multi, v2v_strided_multi). New primitives are
+ * appended so existing slot indices stay put.
  */
-constexpr std::size_t kRtTimingN = 9;
+constexpr std::size_t kRtTimingN = 10;
 C10_RBLN_API void rt_timing_enable(bool on);
 C10_RBLN_API void rt_timing_reset();
 C10_RBLN_API void rt_timing_get(uint64_t* out);

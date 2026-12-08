@@ -10,10 +10,10 @@ the cap. Replaying the view inside a compiled graph moves it in one program inst
 
 Which route ran is observable, and it takes two counters, not one. Without the program
 the copy either round-trips the host, recorded as a bounce, or -- where the device runs
-strided copies as-is -- goes to the strided engine, recorded as a v2v_multi call. Either
-separates "served" from "declined", which the result cannot, since the slow routes are
-correct too. But a served copy can still reach
-the host: below the compiler's last-dim alignment the program is lowered with its input
+strided copies as-is -- goes to the v2v engine, recorded as a v2v_multi or
+v2v_strided_multi call. Either separates "served" from "declined", which the result
+cannot, since the slow routes are correct too. But a served copy can still reach the
+host: below the compiler's last-dim alignment the program is lowered with its input
 on the host, and the runtime feeds it there without any bounce being recorded. So the
 served cases also assert that the runtime ran no host primitive.
 """
@@ -37,7 +37,7 @@ _ROWS, _HEADS, _BLOCK, _DIM = 2, 4, 256, 128
 _HOST_PRIMITIVES = ("v2h", "h2v")
 # Batched v2v, flat or strided. The strided engine serves these shapes without a bounce
 # where the device runs strided copies as-is.
-_STRIDED_ENGINE = "v2v_multi"
+_V2V_ENGINE = ("v2v_multi", "v2v_strided_multi")
 
 
 def _bounces(report: dict) -> int:
@@ -49,7 +49,7 @@ def _host_primitives(report: dict) -> dict:
     own host transfers and the strided engine.
     """
     by_primitive = report["rebel_runtime"]["by_primitive"]
-    return {k: v for k, v in by_primitive.items() if k in (*_HOST_PRIMITIVES, _STRIDED_ENGINE)}
+    return {k: v for k, v in by_primitive.items() if k in (*_HOST_PRIMITIVES, *_V2V_ENGINE)}
 
 
 def _copy_and_count(dst: torch.Tensor, src: torch.Tensor) -> tuple[int, dict]:
@@ -64,7 +64,7 @@ def _declined(dst: torch.Tensor, src: torch.Tensor) -> bool:
     with torch.rbln.explain() as p:
         dst.copy_(src)
     report = p.dump()
-    return _bounces(report) > 0 or _STRIDED_ENGINE in report["rebel_runtime"]["by_primitive"]
+    return _bounces(report) > 0 or any(k in report["rebel_runtime"]["by_primitive"] for k in _V2V_ENGINE)
 
 
 # View chains the detector classifies. Each maps a contiguous host tensor to the view
