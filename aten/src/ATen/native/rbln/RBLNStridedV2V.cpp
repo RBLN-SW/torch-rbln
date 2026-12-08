@@ -159,9 +159,9 @@ void strided_v2v_copy(
 
 namespace {
 
-// CR13, fp16 copy_ sweep (32-100 B and 4 KiB runs, spans to 256 MiB): device
-// ~130 us + ~12 us per unaligned descriptor, bounce ~125 us + ~52 us per MiB
-// moved. Break-even is ~230 KiB per descriptor; 128 KiB keeps a margin.
+// Measured: the device path costs a fixed launch plus a term per unaligned
+// descriptor; the host bounce costs a fixed launch plus a term per byte moved.
+// The byte cap sits well below the per-descriptor break-even, for margin.
 constexpr size_t kMaxUnalignedDeviceDescriptors = 8;
 constexpr size_t kMaxBounceBytesPerDescriptor = size_t{128} * 1024;
 
