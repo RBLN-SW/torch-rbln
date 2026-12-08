@@ -125,7 +125,6 @@ class OpCategories:
     # correctly.
     SHIM_REDUCTION: ClassVar[set[str]] = {
         "mean.out",
-        "sum.IntList_out",
         "max.unary_out",
         "min.unary_out",
     }

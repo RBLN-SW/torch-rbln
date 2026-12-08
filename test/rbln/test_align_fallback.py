@@ -137,7 +137,6 @@ _NON_EXEMPT_EXPRS = [
     ("max", "torch.max(a)"),
     ("min", "torch.min(a)"),
     ("mean", "torch.mean(a)"),
-    ("sum", "torch.sum(a)"),
 ]
 
 

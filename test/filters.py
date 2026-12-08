@@ -97,6 +97,7 @@ _ops_with_related_view_tests = [
 ]
 
 _ops_with_cpu_fallback_tests = [
+    "sum",
     "masked_select",
     "fill",
     "normal",
