@@ -171,6 +171,7 @@ class OpCategories:
         {"add", "sub", "mul", "div", "where", "masked_fill"}
         | {"neg", "abs", "ceil", "clamp", "floor", "log", "rsqrt", "sigmoid", "silu"}
         | {"sqrt", "tanh", "gelu", "relu"}
+        | {"maximum", "minimum"}
         | {name.split(".")[0] for name in SHIM_MATMUL}
     )
 
