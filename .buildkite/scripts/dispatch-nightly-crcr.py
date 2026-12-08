@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 import time
 import urllib.request
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+# The nightly reporting step installs this dependency in its own environment.
+from defusedxml.ElementTree import parse  # pyrefly: ignore[missing-import]
 
 
 log = logging.getLogger(__name__)
@@ -59,7 +61,7 @@ def nightly_test_results(test_steps: list[str]) -> dict[str, int] | None:
                 return None
             for report in reports:
                 # The test steps of this build wrote these files.
-                for suite in ET.parse(report).iter("testsuite"):  # noqa: S314
+                for suite in parse(report, forbid_dtd=True).iter("testsuite"):
                     for name in counts:
                         counts[name] += int(suite.get(name, "0"))
     failed = counts["failures"] + counts["errors"]
