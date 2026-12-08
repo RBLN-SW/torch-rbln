@@ -21,6 +21,19 @@ common:
     - "3.12"
 
 steps:
+  - label: ":shield: security-tooling (diff)"
+    key: security-tooling
+    trigger: standalone-security-tooling
+    async: false
+    build:
+      message: "[sast-diff] ${BUILDKITE_PIPELINE_SLUG}@${BUILDKITE_COMMIT}"
+      env:
+        TARGET_REPO: ${BUILDKITE_REPO}
+        TARGET_COMMIT: ${BUILDKITE_COMMIT}
+        SCANNERS: sast
+        SAST_MODE: diff
+        SAST_BASELINE: ${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}
+
   - group: Lint
     key: lint
     steps:
@@ -79,6 +92,7 @@ steps:
     key: wheel-publishing-x86_64-Release
     depends_on:
       - wheel-builds-x86_64-Release
+      - security-tooling
     steps:
       - label: >-
           Upload wheel publishing steps (py{{matrix.python}}, x86_64,
