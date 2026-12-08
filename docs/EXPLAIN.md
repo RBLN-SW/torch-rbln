@@ -126,9 +126,10 @@ dispatch/cpu_fallback  2,000       --  try: graph mode, or a supported dtype
    cheap). See §6.
 4. **The signal table**. Fixed category order (`host_bounce` →
    `copy_demotion` → `runtime` → `dispatch`); NOT sorted by cost (bytes ≠
-   cost, and a stable order is what makes A/B comparison of two reports work). Each fired signal: `Count` (how
-   many times), `Bytes` (host-path volume, if applicable — one semantic; the
-   physical-DMA magnitude lives on the `>>` line), `Note`.
+   cost, and a stable order is what makes A/B comparison of two reports
+   work). Each fired signal: `Count` (how many times), `Bytes` (host-path
+   volume, if applicable — one semantic; the physical-DMA magnitude lives on
+   the `>>` line), `Note`.
 5. **The Note leads with the cost verdict** on every byte-carrying row:
    `no DMA (low cost)` (the `>>` line reads 0), `real d2h DMA (costly)` (the
    `>>` line is > 0 and this is the only byte row), or `see physical d2h below`
@@ -175,11 +176,13 @@ most of reading it.
 large region wall: `[clean]` means "no hidden host overhead" — `explain` says
 nothing about device-compute time.)
 
+<!-- rumdl-disable MD013 -->
 ```text
 [clean]  RBLN EXPLAIN   (region wall 5.620s | device mem 2.46 GB peak, reserved)
   checked: host_bounce, copy_demotion, v2v_slow, cpu_fallback, recompile -- none fired
   note: clean = no hidden host overhead, not "fast"
 ```
+<!-- rumdl-enable MD013 -->
 
 > The `checked:` list is honest: when the loaded `librbln` does not expose the
 > runtime counters, `v2v_slow` drops off the list (the region genuinely could
