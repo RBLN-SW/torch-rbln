@@ -43,11 +43,15 @@ release-v0.12.1          ●──────●──────────�
 
 Separate
 [GitHub repository rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets)
-apply to the `main` branch and to the version tags.
+apply to the `main` branch, to the `release-v*` branches, and to the version
+tags.
 
 `main` accepts changes only through pull requests, which must have the required
 approvals and passing status checks. Repository admins can bypass the merge
 requirements, but not even they can push to `main` directly.
+
+A release branch has the same pull request requirements, and only repository
+admins can create one or merge into it.
 
 The tag ruleset prevents a version tag from being moved or deleted, so a
 published version always points at the same commit.
