@@ -623,9 +623,7 @@ struct C10_RBLN_API V2VStridedCopyOp {
  * @brief Batched strided device-to-device copy through
  * rbln_memcpy_v2v_strided_multi.
  *
- * Same caller contract as memcpy_v2v_multi. Strides must be non-negative. A
- * failure reports "rbln_memcpy_v2v_multi failed" so submit_or_fallback treats
- * it the same.
+ * Same caller contract as memcpy_v2v_multi. Strides must be non-negative.
  */
 C10_RBLN_API void memcpy_v2v_strided_multi(
     const std::vector<V2VStridedCopyOp>& copies);

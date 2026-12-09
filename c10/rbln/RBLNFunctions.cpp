@@ -1466,11 +1466,9 @@ void memcpy_v2v_strided_multi(const std::vector<V2VStridedCopyOp>& copies) {
   }
   RBLN_LOG_DEBUG(
       "Calling rbln_memcpy_v2v_strided_multi: n_copies={}", copies.size());
-  // Same message as memcpy_v2v_multi: submit_or_fallback matches it to gate the
-  // CPU fallback.
   RBLN_CHECK(
       !::rbln::rbln_memcpy_v2v_strided_multi(rbln_copies),
-      "rbln_memcpy_v2v_multi failed");
+      "rbln_memcpy_v2v_strided_multi failed");
 }
 
 bool memcpy_v2v_strided_supported(c10::DeviceIndex device) {

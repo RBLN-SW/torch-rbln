@@ -30,8 +30,8 @@ namespace at::native::rbln {
 namespace {
 
 // A strided device->device copy whose source is a classifiable view runs as one
-// compiled device program (``torch_rbln::copy_strided_view``) instead of one
-// descriptor per contiguous run. Two conditions decide whether that program is
+// compiled device program (``torch_rbln::copy_strided_view``) instead of the
+// strided v2v engine below. Two conditions decide whether that program is
 // worth reaching for, and both are facts about the compiler rather than tuning
 // knobs:
 //
@@ -496,10 +496,9 @@ void tensor_copy_from_rbln_to_rbln(
     return;
   }
 
-  // One compiled program beats both routes below when the source view is
-  // classifiable: the strided engine pays a descriptor per contiguous run, and
-  // a KV block read head-major and written token-major breaks into runs of a
-  // single row -- far past the cap, so the real alternative is the host bounce.
+  // A classifiable source view goes out as one compiled program. Otherwise the
+  // strided engine below pays a descriptor per strided run (one per head for a
+  // head-major to token-major KV copy), or the host bounce.
   if (try_view_copy(rbln_dst, rbln_src)) {
     return;
   }

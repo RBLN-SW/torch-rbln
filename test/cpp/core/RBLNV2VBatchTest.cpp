@@ -34,6 +34,16 @@ class RBLNV2VBatchTest : public ::testing::Test {
     return dev;
   }
 
+  // Like AllocAndCopyFromHost, but binds device memory first so the upload goes
+  // straight to the device and the buffer is device-latest.
+  void* AllocDeviceLatest(const void* host_data, size_t nbytes) {
+    auto* dev = c10::rbln::malloc(device_index_, nbytes);
+    EXPECT_NE(dev, nullptr);
+    c10::rbln::bind_device_memory(dev, nbytes);
+    c10::rbln::memcpy_h2v(dev, host_data, nbytes);
+    return dev;
+  }
+
   // Pull `nbytes` of device memory into a freshly allocated host vector.
   std::vector<int8_t> CopyToHost(const void* dev, size_t nbytes) {
     std::vector<int8_t> out(nbytes);
@@ -525,8 +535,8 @@ TEST_F(RBLNV2VBatchTest, StridedTwoDimRowMajor) {
   c10::rbln::free(dst);
 }
 
-// Head-major [H, T, row] -> token-major [T, H, row] with 256 B rows: the shape
-// the runtime runs as one SCTR descriptor per head.
+// Head-major [H, T, row] -> token-major [T, H, row] with 256 B rows between
+// device-latest buffers stays on the device and makes no host transfer.
 TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
   constexpr int64_t heads = 4;
   constexpr int64_t tokens = 64;
@@ -538,8 +548,8 @@ TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
     src_host[i] = static_cast<int8_t>((i * 37 + (i >> 8) * 11) % 127);
   std::vector<int8_t> dst_initial(total, 0);
 
-  void* src = AllocAndCopyFromHost(src_host.data(), total);
-  void* dst = AllocAndCopyFromHost(dst_initial.data(), total);
+  void* src = AllocDeviceLatest(src_host.data(), total);
+  void* dst = AllocDeviceLatest(dst_initial.data(), total);
 
   const std::vector<int64_t> outer_sizes = {heads, tokens};
   const std::vector<int64_t> src_bs = {tokens * row, row};
@@ -555,8 +565,14 @@ TEST_F(RBLNV2VBatchTest, StridedHeadToTokenTranspose) {
       dst_bs,
       c10::rbln::V2VAllocOffsets{.dst = 0, .src = 0});
   EXPECT_EQ(batch.pending_count(), static_cast<size_t>(heads * tokens));
+  c10::rbln::rt_prof_reset();
   batch.submit();
   EXPECT_EQ(batch.pending_count(), 0u);
+  uint64_t d2h = 0, h2d = 0, bytes = 0;
+  c10::rbln::rt_prof_host_sync_d2h(&d2h, &bytes);
+  c10::rbln::rt_prof_host_sync_h2d(&h2d, &bytes);
+  EXPECT_EQ(d2h, 0u);
+  EXPECT_EQ(h2d, 0u);
 
   std::vector<int8_t> expected(total);
   for (int64_t h = 0; h < heads; ++h)
