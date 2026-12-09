@@ -1826,6 +1826,13 @@ def compile_and_run_view_aware(
       while the runtime is now compiled for the (different) base shape.
       Future calls re-enter Python and hit the compile_rbln_cached cache —
       ~50 µs/call overhead, still cheap relative to host materialization.
+    - Also skips the warm-cache install when ``held_view_key`` returns a key:
+      the C++ key carries no held view, so it would serve this runtime to a
+      call whose input sits in another view.
+
+    ``declare_held_pv`` asks the backend to declare each device input's held
+    physical view (``RBLN_DECLARE_HELD_PV`` overrides it). The held-view key
+    then joins the eager cache key, so each view gets its own runtime.
 
     ``get_rbln_compile_op_depth`` is imported in the body because
     ``torch_compile_patch_helpers`` imports this module.
