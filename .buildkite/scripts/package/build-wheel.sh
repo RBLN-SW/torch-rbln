@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build and verify a wheel, which must match `TORCH_RBLN_VERSION_TAG` if set.
+# Build and verify a wheel. With `TORCH_RBLN_VERSION_TAG` set, the tag must
+# point at the checked-out commit, and the wheel takes its version.
 # With `--skip-without-rebel-compiler`, build nothing when the pinned
 # `rebel-compiler` build has no wheel for this machine and Python.
 #
@@ -86,6 +87,17 @@ if [[ "${build_type}" == "Debug" ]]; then
     --torch-version "${torch_version}" \
     --torch-index rbln-internal
   uv lock
+fi
+
+if [[ -n "${TORCH_RBLN_VERSION_TAG:-}" ]]; then
+  if ! git tag --points-at HEAD | grep --quiet --line-regexp --fixed-strings "${TORCH_RBLN_VERSION_TAG}"; then
+    echo "${TORCH_RBLN_VERSION_TAG} does not point at the checked-out commit," \
+      "or the checkout lacks the tag" >&2
+    exit 1
+  fi
+  # An a0 tag shares its commit with a .dev0 tag, which setuptools-scm reads
+  # instead, so the version comes from the tag.
+  export SETUPTOOLS_SCM_PRETEND_VERSION="${TORCH_RBLN_VERSION_TAG#v}"
 fi
 
 echo "--- Building ${artifact_dir}"

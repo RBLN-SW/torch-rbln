@@ -1,13 +1,17 @@
 #!/usr/bin/env -S uv run --isolated --only-group ci --locked python
 """Tag the build's commit with TORCH_RBLN_VERSION_TAG.
 
-The script also creates a GitHub Release for a final release or its
-post-release.
+An a0 tag also brings the .dev0 tag of the same version, such as v0.13.0.dev0
+for v0.13.0a0, on the same commit, so the development builds that follow count
+from .dev0. When the build releases wheels, it also triggers a build of this
+pipeline for the .dev0 tag, which releases the .dev0 wheels. The script also
+creates a GitHub Release for a final release or its post-release.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 from typing import TYPE_CHECKING
@@ -67,6 +71,36 @@ def notes_baseline(tag: str, tags: Iterable[str]) -> str | None:
     return max(below)[1] if below else None
 
 
+def dev0_tag(version: Version) -> str | None:
+    """Return the .dev0 tag that an a0 version brings, or None."""
+    if version.pre == ("a", 0) and version.dev is None and version.post is None:
+        return f"v{version.base_version}.dev0"
+    return None
+
+
+def trigger_release(tag: str, head_sha: str) -> None:
+    """Upload a step that triggers a build of this pipeline for tag on head_sha.
+
+    The trigger blocks, and the wheel steps wait for the group this step lands
+    in, so this build releases no wheels unless the triggered build passes.
+    """
+    # The queues may be set only on this build, so the triggered build gets them too.
+    env = {name: value for name, value in os.environ.items() if name.startswith("TORCH_RBLN_QUEUE_")}
+    env |= {"TORCH_RBLN_VERSION_TAG": tag, "TORCH_RBLN_RELEASE_WHEELS": "true"}
+    step = {
+        "trigger": os.environ["BUILDKITE_PIPELINE_SLUG"],
+        "label": f"Release {tag}",
+        "build": {"commit": head_sha, "branch": os.environ["BUILDKITE_BRANCH"], "env": env},
+    }
+    subprocess.run(
+        ["buildkite-agent", "pipeline", "upload"],  # noqa: S607
+        input=json.dumps({"steps": [step]}),
+        text=True,
+        check=True,
+    )
+    print(f"Triggered a release build for {tag}")
+
+
 def has_published_release(repo: Repository, tag: str) -> bool:
     try:
         repo.get_release(tag)
@@ -104,21 +138,31 @@ def main() -> None:
         text=True,
         check=True,
     ).stdout.strip()
+    dev0 = dev0_tag(version)
+    new_tags = [tag] if dev0 is None else [tag, dev0]
     try:
         repo = repository()
-        tagged_sha = tag_commit(repo, tag)
-        if tagged_sha is None:
-            repo.create_git_ref(f"refs/tags/{tag}", head_sha)
+        tagged_shas = {name: tag_commit(repo, name) for name in new_tags}
     except GITHUB_ERRORS as error:
-        msg = f"Could not read or create the tag {tag} in {os.environ['GH_REPO']}: {error}"
+        msg = f"Could not read the tags {', '.join(new_tags)} in {os.environ['GH_REPO']}: {error}"
         raise SystemExit(msg) from None
-    if tagged_sha is None:
-        print(f"Created tag {tag} at {head_sha}")
-    elif tagged_sha == head_sha:
-        print(f"Tag {tag} already points at {head_sha}; skipping tag creation")
-    else:
-        msg = f"Tag {tag} already exists at {tagged_sha}, not at {head_sha}; pick a new version"
-        raise SystemExit(msg)
+    # Every tag is checked before any is created, so a conflict leaves none.
+    for name, tagged_sha in tagged_shas.items():
+        if tagged_sha not in (None, head_sha):
+            msg = f"Tag {name} already exists at {tagged_sha}, not at {head_sha}; pick a new version"
+            raise SystemExit(msg)
+    for name, tagged_sha in tagged_shas.items():
+        if tagged_sha == head_sha:
+            print(f"Tag {name} already points at {head_sha}; skipping tag creation")
+            continue
+        try:
+            repo.create_git_ref(f"refs/tags/{name}", head_sha)
+        except GITHUB_ERRORS as error:
+            msg = f"Could not create the tag {name} in {os.environ['GH_REPO']}: {error}"
+            raise SystemExit(msg) from None
+        print(f"Created tag {name} at {head_sha}")
+    if dev0 is not None and release_wheels == "true":
+        trigger_release(dev0, head_sha)
 
     if shipped_version(tag) is None:
         print(
