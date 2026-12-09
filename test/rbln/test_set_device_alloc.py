@@ -91,6 +91,22 @@ def _pv_hash(tensor):
 
 @pytest.mark.npu(count=1)
 class TestHeldViewCopy(TestCase):
+    def test_flat_input_compiles_once(self, device):
+        data = torch.randn(4, 8, 64, 128, dtype=torch.bfloat16)
+        expected = data.transpose(1, 2).contiguous()
+        flat = data.to(device)
+        fresh = data.to(device)
+        torch._dynamo.reset()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("RBLN_DECLARE_HELD_PV", None)
+            self.assertEqual(held_view_key([flat], declare_held_pv=True), (None,))
+            self.assertEqual(held_view_key([fresh], declare_held_pv=True), (None,))
+            before = torch._dynamo.utils.counters["stats"]["unique_graphs"]
+            for tensor in (flat, flat, fresh):
+                self.assertEqual(tensor.transpose(1, 2).contiguous().cpu(), expected)
+                self.assertIsNotNone(held_view_key([tensor], declare_held_pv=True)[0])
+                self.assertEqual(torch._dynamo.utils.counters["stats"]["unique_graphs"] - before, 1)
+
     @parametrize("flat_first", [True, False])
     def test_transpose_keeps_placed_input(self, device, flat_first):
         # The compiler takes a cut only when every chiplet holds a piece.

@@ -11,7 +11,7 @@ import torch
 from torch.utils._pytree import tree_flatten, tree_unflatten
 
 from torch_rbln import _C
-from torch_rbln._internal.compile_cache import compile_rbln_cached_entry
+from torch_rbln._internal.compile_cache import compile_rbln_cached_entry, register_compiled_op_alias
 from torch_rbln._internal.env_utils import is_nan_inf_check_enabled, is_rbln_deploy, use_device_group_num_devices
 from torch_rbln._internal.log_utils import rbln_log_warn, rbln_log_warn_once, rbln_record_cpu_fallback
 from torch_rbln._internal.warm_cache import install_pending as _install_warm_cache_pending
@@ -225,8 +225,8 @@ def _held_views(ports: tuple[int, ...]):
 def held_view_key(tensors, *, declare_held_pv: bool) -> tuple | None:
     """The backend's held-view key for these inputs, while it declares held views.
 
-    The backend compiles one variant per key and picks it in ``HeldViewGuard``,
-    which the cached-runtime path skips, so the cache key splits them instead.
+    The eager cache uses this key to select a runtime when it skips ``HeldViewGuard``.
+    A strided copy also accepts the input view its runtime gives a fresh buffer.
     ``RBLN_DECLARE_HELD_PV`` overrides the option, as it does in the backend.
     """
     from rebel import flags  # noqa: PLC0415
@@ -1941,13 +1941,11 @@ def compile_and_run_view_aware(
     tensors = extract_tensors(view_args) + extract_tensors(view_kwargs)
     held_key = held_view_key(tensors, declare_held_pv=declare_held_pv)
     device_cache_key = extract_warm_cache_key(*view_args, **view_kwargs)
-    if held_key is not None:
-        device_cache_key = (*device_cache_key, held_key)
     entry = compile_rbln_cached_entry(
         op_module,
         dynamic=False,
         options=compile_options,
-        device_cache_key=device_cache_key,
+        device_cache_key=device_cache_key if held_key is None else (*device_cache_key, held_key),
     )
     # An ``out`` of another shape is not bound: the shim resizes it and copies into it.
     if result_tensor is not None and entry.out_shape not in (None, result_tensor.shape):
@@ -1974,6 +1972,16 @@ def compile_and_run_view_aware(
         runtime = entry.runtime()
         if runtime is not None and entry.input_order is None:
             entry.input_order = _graph_input_order(runtime, tensors)
+            if declare_held_pv and held_key == (None,) and entry.input_order == (0,):
+                # Another op can relocate the buffer, so read the runtime's config.
+                # pyrefly: ignore[missing-module-attribute]
+                from rebel.core.compilation._physical_view import _input_view_hashes  # noqa: PLC0415
+
+                (own_hash,) = _input_view_hashes(runtime, [0])
+                if own_hash is not None:
+                    register_compiled_op_alias(
+                        entry, op_module, options=compile_options, device_cache_key=(*device_cache_key, (own_hash,))
+                    )
         if isinstance(external_result, torch.Tensor):
             entry.out_shape = external_result.shape
             if result_tensor is not None and result_tensor.shape != entry.out_shape:
