@@ -190,18 +190,21 @@ class TestIpc(TestCase):
         self.assertEqual(index, 0)
         self.assertEqual(values, list(range(n)))
 
-    def test_export_refuses_a_tensor_sharing_its_cached_memory(self):
+    def test_export_of_tensors_sharing_cached_memory(self):
         torch.rbln.empty_cache()
-        x = torch.empty(16, dtype=torch.float32, device="rbln:0")
-        neighbor = torch.empty(16, dtype=torch.float32, device="rbln:0")
+        x = torch.arange(16, dtype=torch.float32, device="rbln:0")
+        neighbor = torch.arange(100, 116, dtype=torch.float32, device="rbln:0")
         torch.rbln.bind_device_memory(x)
         torch.rbln.bind_device_memory(neighbor)
-        with self.assertRaisesRegex(RuntimeError, "shares its cached device memory"):
-            torch.rbln.ipc.export_tensor(x)
-        del neighbor
-        _, fds = torch.rbln.ipc.export_tensor(x)
-        for fd in fds:
-            os.close(fd)
+        torch.rbln.synchronize()
+        x_export = torch.rbln.ipc.export_tensor(x)
+        neighbor_export = torch.rbln.ipc.export_tensor(neighbor)
+        del x
+        filler = torch.full((16,), -1.0, device="rbln:0")
+        torch.rbln.bind_device_memory(filler)
+        torch.rbln.synchronize()
+        self.assertEqual(_open_in_child(*x_export, device=0), (0, list(range(16))))
+        self.assertEqual(_open_in_child(*neighbor_export, device=0), (0, list(range(100, 116))))
 
     def test_layout_is_fixed_after_export(self):
         from rebel import _C  # noqa: PLC0415

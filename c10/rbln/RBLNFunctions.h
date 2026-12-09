@@ -363,9 +363,9 @@ struct DeviceMemoryExport {
  * @brief Exports the allocation backing `rbln_data`.
  *
  * Memory from malloc_exportable() exports on any driver; other memory needs
- * RBLN driver 4.1 or later and must not share its cached device segment with
- * another live tensor. The layout is pinned from then on. The exporter must
- * keep the tensor alive while any importer uses it.
+ * RBLN driver 4.1 or later, and its fds expose the whole cached device segment,
+ * other live tensors included. The layout is pinned from then on. The exporter
+ * must keep the tensor alive while any importer uses it.
  */
 C10_RBLN_API DeviceMemoryExport export_device_memory(const void* rbln_data);
 

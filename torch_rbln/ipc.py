@@ -73,8 +73,8 @@ def empty_exportable(
 ) -> torch.Tensor:
     """Allocate an uninitialized RBLN tensor that :func:`export_tensor` always exports.
 
-    Use it on RBLN drivers before 4.1, which export no other tensor, or for a small
-    tensor that would otherwise share its cached device memory with other tensors.
+    Use it on RBLN drivers before 4.1, which export no other tensor, or to export a
+    tensor without exposing the other tensors in its cached device memory.
     The runtime places the memory on device like any other tensor, for example in
     the layout a compiled model asks for on its first use. :func:`export_tensor`
     fixes that layout from then on.
@@ -93,9 +93,10 @@ def export_tensor(tensor: torch.Tensor) -> tuple[IpcHandle, list[int]]:
     """Export ``tensor`` so another process on the same device can open it.
 
     The tensor must cover its whole storage (contiguous, zero storage offset). A tensor
-    not from :func:`empty_exportable` needs RBLN driver 4.1 or later, and is refused
-    while another live tensor shares its cached device memory; once exported, freeing
-    it returns that memory to the driver instead of the cache. If nothing has placed it
+    not from :func:`empty_exportable` needs RBLN driver 4.1 or later. Its fds expose the
+    whole cached device segment it sits in, other live tensors included, so share them
+    only with trusted processes. That segment leaves the cache and goes back to the
+    driver once every local tensor in it is freed. If nothing has placed it
     on device yet, it is placed flat first. That default placement keeps the whole
     tensor in one contiguous area, so a tensor too large for it must be placed before
     its first export, for example by the compiled model that uses it. From the first
