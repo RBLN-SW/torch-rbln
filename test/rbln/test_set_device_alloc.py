@@ -1,8 +1,5 @@
 # Owner(s): ["module: PrivateUse1"]
 
-import os
-from unittest import mock
-
 import pytest
 import torch
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
@@ -97,15 +94,13 @@ class TestHeldViewCopy(TestCase):
         flat = data.to(device)
         fresh = data.to(device)
         torch._dynamo.reset()
-        with mock.patch.dict(os.environ):
-            os.environ.pop("RBLN_DECLARE_HELD_PV", None)
-            self.assertEqual(held_view_key([flat], declare_held_pv=True), (None,))
-            self.assertEqual(held_view_key([fresh], declare_held_pv=True), (None,))
-            before = torch._dynamo.utils.counters["stats"]["unique_graphs"]
-            for tensor in (flat, flat, fresh):
-                self.assertEqual(tensor.transpose(1, 2).contiguous().cpu(), expected)
-                self.assertIsNotNone(held_view_key([tensor], declare_held_pv=True)[0])
-                self.assertEqual(torch._dynamo.utils.counters["stats"]["unique_graphs"] - before, 1)
+        self.assertEqual(held_view_key([flat], declare_held_pv=True), (None,))
+        self.assertEqual(held_view_key([fresh], declare_held_pv=True), (None,))
+        before = torch._dynamo.utils.counters["stats"]["unique_graphs"]
+        for tensor in (flat, flat, fresh):
+            self.assertEqual(tensor.transpose(1, 2).contiguous().cpu(), expected)
+            self.assertIsNotNone(held_view_key([tensor], declare_held_pv=True)[0])
+            self.assertEqual(torch._dynamo.utils.counters["stats"]["unique_graphs"] - before, 1)
 
     @parametrize("flat_first", [True, False])
     def test_transpose_keeps_placed_input(self, device, flat_first):
@@ -116,24 +111,22 @@ class TestHeldViewCopy(TestCase):
         shape = (2 * chiplets, 8, 64, 128)
         data = torch.randn(shape).to(torch.bfloat16)
         expected = data.transpose(1, 2).contiguous()
-        with mock.patch.dict(os.environ):
-            os.environ.pop("RBLN_DECLARE_HELD_PV", None)
-            flat = data.to(device)
-            placed = torch.empty(shape, dtype=torch.bfloat16, device=device)
-            torch.rbln.set_device_alloc(
-                placed, [torch.rbln.DevicePlacement(0, c, ((0, 2 * c, 2 * c + 2),)) for c in range(chiplets)]
-            )
-            placed.copy_(data)
-            placed_hash = _pv_hash(placed)
-            self.assertIsNotNone(placed_hash)
-            self.assertEqual(held_view_key([placed], declare_held_pv=True), (placed_hash,))
+        flat = data.to(device)
+        placed = torch.empty(shape, dtype=torch.bfloat16, device=device)
+        torch.rbln.set_device_alloc(
+            placed, [torch.rbln.DevicePlacement(0, c, ((0, 2 * c, 2 * c + 2),)) for c in range(chiplets)]
+        )
+        placed.copy_(data)
+        placed_hash = _pv_hash(placed)
+        self.assertIsNotNone(placed_hash)
+        self.assertEqual(held_view_key([placed], declare_held_pv=True), (placed_hash,))
 
-            order = (flat, placed) if flat_first else (placed, flat)
-            for _ in range(2):
-                for tensor in order:
-                    self.assertEqual(tensor.transpose(1, 2).contiguous().cpu(), expected)
+        order = (flat, placed) if flat_first else (placed, flat)
+        for _ in range(2):
+            for tensor in order:
+                self.assertEqual(tensor.transpose(1, 2).contiguous().cpu(), expected)
 
-            self.assertEqual(_pv_hash(placed), placed_hash)
+        self.assertEqual(_pv_hash(placed), placed_hash)
 
 
 instantiate_device_type_tests(TestSetDeviceAlloc, globals(), only_for="privateuse1")

@@ -227,12 +227,7 @@ def held_view_key(tensors, *, declare_held_pv: bool) -> tuple | None:
 
     The eager cache uses this key to select a runtime when it skips ``HeldViewGuard``.
     A strided copy also accepts the input view its runtime gives a fresh buffer.
-    ``RBLN_DECLARE_HELD_PV`` overrides the option, as it does in the backend.
     """
-    from rebel import flags  # noqa: PLC0415
-
-    if flags.is_set("RBLN_DECLARE_HELD_PV"):
-        declare_held_pv = flags.RBLN_DECLARE_HELD_PV == "on"
     if not declare_held_pv:
         return None
     ports = tuple(i for i, t in enumerate(tensors) if t.device.type == "rbln")
@@ -1831,8 +1826,8 @@ def compile_and_run_view_aware(
       call whose input sits in another view.
 
     ``declare_held_pv`` asks the backend to declare each device input's held
-    physical view (``RBLN_DECLARE_HELD_PV`` overrides it). The held-view key
-    then joins the eager cache key, so each view gets its own runtime.
+    physical view. The held-view key then joins the eager cache key, so each
+    view gets its own runtime.
 
     ``get_rbln_compile_op_depth`` is imported in the body because
     ``torch_compile_patch_helpers`` imports this module.
