@@ -294,6 +294,7 @@ _FP32_NONCONTIG_DEVICE_OPS = {
     ("log", ""),
     *_BINARY_EXTREMA_OPS,
     ("masked_fill", ""),
+    ("mean", ""),
     ("mul", ""),
     ("neg", ""),
     ("nn.functional.gelu", ""),
@@ -305,6 +306,7 @@ _FP32_NONCONTIG_DEVICE_OPS = {
     ("sigmoid", ""),
     ("sqrt", ""),
     ("sub", ""),
+    ("sum", ""),
     ("tanh", ""),
     ("where", ""),
 }

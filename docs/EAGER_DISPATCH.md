@@ -48,7 +48,7 @@ dim is not a multiple of 64. This check does not cover TensorList inputs such as
 device inputs the compiler pads itself: `add`, `sub`, `mul`, `div`, `where`,
 `masked_fill`, the small unary ops (`neg`, `abs`, `ceil`, `floor`, `clamp`,
 `log`, `rsqrt`, `sigmoid`, `silu`, `sqrt`, `tanh`, `gelu`, `relu`), `maximum`,
-`minimum` and the matmul family
+`minimum`, `sum`, `mean` and the matmul family
 (`OpCategories.ALIGN_EXEMPT_OPS` in `tools/codegen/config.py`), plus `softmax`
 (its custom handler in `torch_rbln/_internal/register_custom_ops.py`). For
 other ops such a shape is costly on the device today:
