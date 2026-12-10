@@ -93,12 +93,10 @@ def step_inputs(ids, ctx, device, dtype, block=SEQ_BLOCK):
 class Decoder(torch.nn.Module):
     """Embedding -> paged attention over a persistent KV cache -> MLP -> LM head.
 
-    The attention is ``rbln_custom_ops.attention_naive_{prefill,decode}``: the kernel an
-    engine's graph mode runs, which writes the new k/v into the block ``block_table``
-    names and attends over it. The cache is an *input* of the program; ``seq`` is the
-    context length already in the block, so prefill writes positions ``0..T-1`` and a
-    decode step writes position ``seq``. Both phases are static-shape programs (T =
-    prompt length, T = 1).
+    ``rbln_custom_ops.gqa`` writes the new k/v into the block named by ``block_table``
+    and attends over it. The cache is an *input* of the program. Prefill writes
+    positions ``0..T-1``. Decode writes at ``seq``, the number of tokens in the block.
+    Both phases use static shapes (T = prompt length for prefill, T = 1 for decode).
     """
 
     def __init__(self):
@@ -117,15 +115,10 @@ class Decoder(torch.nn.Module):
 
     def attention(self, q, k, v, mask, kv_cache, seq, block_table):
         scale = torch.tensor(1.0 / HD**0.5)  # the kernel takes scale as a constant tensor
-        prefill = q.shape[3] > 1
-        op = (
-            torch.ops.rbln_custom_ops.attention_naive_prefill
-            if prefill
-            else torch.ops.rbln_custom_ops.attention_naive_decode
+        # The explicit mask supplies the causal rule for both phases.
+        return torch.ops.rbln_custom_ops.gqa(
+            q, k, v, kv_cache, seq, scale, block_table, attn_mask=mask, is_causal=False
         )
-        # The last operand is ``dummy``, which the kernel does not read but needs as a
-        # constant scalar; ``scale`` serves.
-        return op(q, k, v, kv_cache, mask, seq, scale, block_table, scale)
 
     def forward(self, ids, seq, mask, block_table, kv_cache):
         t = ids.shape[1]
