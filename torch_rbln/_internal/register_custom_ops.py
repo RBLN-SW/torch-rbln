@@ -102,7 +102,7 @@ def _run_view_copy(
     src: torch.Tensor, out: torch.Tensor, *, check_alias: Callable[[Callable[[], None]], bool] | None = None
 ) -> None:
     result = compile_and_run_view_aware(
-        _materialize, "torch_rbln::copy_strided_view", (src,), {}, out, check_alias=check_alias
+        _materialize, "torch_rbln::copy_strided_view", (src,), {}, out, declare_held_pv=True, check_alias=check_alias
     )
     if isinstance(result, torch.Tensor) and result.data_ptr() != out.data_ptr():
         # The compile path only writes the caller's buffer for dtypes in

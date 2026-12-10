@@ -153,6 +153,22 @@ def compile_rbln_cached(
     ).compiled
 
 
+def _compiled_op_key(model, dynamic, options, device_cache_key):
+    return (
+        _IdentityKey(model),
+        dynamic,
+        _freeze_cache_value(device_cache_key),
+        _freeze_cache_value(_options_cache_view(options)),
+    )
+
+
+def register_compiled_op_alias(entry: CompiledOp, model, *, options, device_cache_key, dynamic=False) -> None:
+    key = _compiled_op_key(model, dynamic, options, device_cache_key)
+    with _compiled_op_cache_lock:
+        if not entry.evicted:
+            _compiled_op_cache.setdefault(key, entry)
+
+
 def compile_rbln_cached_entry(
     model: Any,
     *,
@@ -165,14 +181,7 @@ def compile_rbln_cached_entry(
     # warm-cache harvesting pass a (device_index, shape_sig, dtype_sig) tuple
     # so distinct input profiles end up in distinct compile_rbln_cached
     # entries and therefore receive fresh ``_runtime_holder`` slots.
-    cache_options = _options_cache_view(options)
-    cache_key = (
-        _IdentityKey(model),
-        dynamic,
-        _freeze_cache_value(device_cache_key),
-        _freeze_cache_value(cache_options),
-    )
-
+    cache_key = _compiled_op_key(model, dynamic, options, device_cache_key)
     entry = _compiled_op_cache.get(cache_key)
     if entry is not None:
         return entry
