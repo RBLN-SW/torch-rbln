@@ -219,8 +219,8 @@ class TestIndexPutV2V(TestCase):
         self.assertEqual(masked_fill.call_count, 1)
         _eq(got, expected)
 
-    def test_row_mask_with_device_scalar_writes_rows(self):
-        """masked_fill falls back for a broadcast mask, so a row mask writes rows."""
+    def test_row_mask_with_device_scalar_goes_to_masked_fill(self):
+        """A row mask broadcasts to ``[4, 1]``; it is still one masked_fill."""
         self_cpu = _arange((4, 64), torch.float16)
         mask = torch.tensor([True, False, True, True])
         expected = self_cpu.clone()
@@ -231,7 +231,9 @@ class TestIndexPutV2V(TestCase):
         def setitem():
             got[mask_d] = 0.0
 
-        self.assertEqual(_fallbacks(setitem, ops=(_OP, "masked_fill")), 0)
+        with mock.patch.object(register_ops, "masked_fill_rbln", wraps=register_ops.masked_fill_rbln) as masked_fill:
+            self.assertEqual(_fallbacks(setitem, ops=(_OP, "masked_fill")), 0)
+        self.assertEqual(masked_fill.call_count, 1)
         _eq(got, expected)
 
     def test_mask_with_device_values(self):

@@ -340,12 +340,23 @@ def handle_empty_where(args):
     return ret, ret.shape
 
 
-def handle_empty_masked_fill(args, out=None):
-    # ``masked_fill`` keeps ``self``'s shape, so an empty ``self`` gives an empty
-    # result even when the mask is a non-empty (0-dim, broadcast) tensor. Such a
-    # call must not reach the compiler: a program with an empty input fails in
-    # runtime creation (``std::bad_alloc``).
-    ret = out if out is not None else torch.empty_like(args[0], device="rbln")
+def validate_masked_fill_operands(input, mask, value):
+    """Raise the CPU kernel's errors and return the broadcast shape."""
+    shape = torch._C._infer_size(mask.size(), input.size())
+    if isinstance(value, torch.Tensor) and value.dim() != 0:
+        msg = (
+            f"masked_fill_ only supports a 0-dimensional value tensor, but got tensor with {value.dim()} dimension(s)."
+        )
+        raise RuntimeError(msg)
+    if mask.dtype != torch.bool:
+        msg = f"masked_fill_ only supports boolean masks, but got mask with dtype {mask.dtype}"
+        raise RuntimeError(msg)
+    return shape
+
+
+def handle_empty_masked_fill(args, shape, out=None):
+    # An empty input to a compiled program can cause std::bad_alloc at runtime creation.
+    ret = out if out is not None else args[0].new_empty(shape)
     return ret, ret.shape
 
 
@@ -1948,7 +1959,7 @@ def compile_and_run_view_aware(
             external_result = result_tensor
     if result_tensor is None:
         result_tensor = external_result
-    if not has_views and not moved_cpu_scalars:
+    if not has_views and not moved_cpu_scalars and not entry.evicted:
         # install_pending empties the list it is given; the entry keeps its own. An
         # unaligned call got here only because `align` is disabled: mark its entry,
         # so the C++ hit path skips it once the alignment fallback is on again.
