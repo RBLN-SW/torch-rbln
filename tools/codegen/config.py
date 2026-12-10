@@ -196,7 +196,7 @@ class OpCategories:
     # helper binds it only when ``self`` reaches the compiler unchanged and no
     # other input overlaps it (``can_use_out_tensor_directly``); otherwise the
     # wrapper copies the result back.
-    SELF_REUSE_INPLACE_OPS: frozenset[str] = frozenset({"masked_fill"})
+    SELF_REUSE_INPLACE_OPS: frozenset[str] = frozenset({"masked_fill", "relu"})
 
     @classmethod
     def get_predicate_args(cls, root_name: str) -> list[int]:

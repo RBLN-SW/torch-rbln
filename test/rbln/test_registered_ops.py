@@ -814,6 +814,54 @@ class TestRegisteredPythonOps(TestCase):
 
     @dtypes(*SUPPORTED_DTYPES)
     @parametrize("shape", TEST_SHAPES_SUBSET)
+    def test_relu_inplace(self, dtype, shape):
+        """relu_ writes into self and returns it"""
+        x_cpu = torch.randn(shape, dtype=dtype)
+        x = x_cpu.to(self.rbln_device)
+        ptr = x.data_ptr()
+        result = torch.relu_(x)
+        self.assertIs(result, x)
+        self.assertEqual(x.data_ptr(), ptr)
+        self.assertEqual(x.cpu(), torch.relu(x_cpu), atol=ATOL, rtol=RTOL)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    def test_relu_inplace_view(self, dtype):
+        """relu_ on a view updates only the view's elements of the base"""
+        base_cpu = torch.randn(8, 100, dtype=dtype)
+        base = base_cpu.to(self.rbln_device)
+        views = (
+            (base[:4].t(), base_cpu[:4].t()),
+            (base[:, 10:40], base_cpu[:, 10:40]),
+            (base.t()[5:20], base_cpu.t()[5:20]),
+        )
+        for view, view_cpu in views:
+            view.relu_()
+            view_cpu.relu_()
+            self.assertEqual(base.cpu(), base_cpu, atol=ATOL, rtol=RTOL)
+
+    def test_relu_inplace_int_fallback(self):
+        """relu_ on an int tensor falls back to the CPU and still writes into self"""
+        x_cpu = torch.arange(-6, 6, dtype=torch.int32).reshape(3, 4)
+        x = x_cpu.to(self.rbln_device)
+        self.assertIs(torch.relu_(x), x)
+        self.assertEqual(x.cpu(), torch.relu(x_cpu))
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", [(3, 5), (8, 100), (8, 128)])
+    def test_relu_inplace_module_backward(self, dtype, shape):
+        """nn.ReLU(inplace=True) after a device op gives the CPU forward and grad"""
+        x_cpu = torch.randn(shape, dtype=dtype)
+        grads = []
+        for device in (self.rbln_device, torch.device("cpu")):
+            x = x_cpu.to(device).requires_grad_()
+            y = torch.nn.ReLU(inplace=True)(x * 2)
+            y.sum().backward()
+            grads.append((y.detach().cpu(), x.grad.cpu()))
+        self.assertEqual(grads[0][0], grads[1][0], atol=ATOL, rtol=RTOL)
+        self.assertEqual(grads[0][1], grads[1][1], atol=ATOL, rtol=RTOL)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
     def test_sqrt(self, dtype, shape):
         """Test sqrt op with various shapes"""
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device).abs() + 0.1
