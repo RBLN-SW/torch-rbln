@@ -1945,8 +1945,26 @@ def compile_and_run_view_aware(
         options=compile_options,
         device_cache_key=device_cache_key if held_key is None else (*device_cache_key, held_key),
     )
+
+    def alias_own_held_view(runtime):
+        # A strided copy also accepts the input view its runtime gives a fresh
+        # buffer. Key this entry under that view too, so a buffer the runtime has
+        # since placed (by writing it, or by reading it) reuses the program.
+        if declare_held_pv and held_key == (None,) and entry.input_order == (0,):
+            # Another op can relocate the buffer, so read the runtime's config.
+            # pyrefly: ignore[missing-module-attribute]
+            from rebel.core.compilation._physical_view import _input_view_hashes  # noqa: PLC0415
+
+            (own_hash,) = _input_view_hashes(runtime, [0])
+            if own_hash is not None:
+                register_compiled_op_alias(
+                    entry, op_module, options=compile_options, device_cache_key=(*device_cache_key, (own_hash,))
+                )
+
     if check_alias is not None:
-        return _run_with_aliased_out(entry, op_name, view_args, view_kwargs, result_tensor, check_alias)
+        return _run_with_aliased_out(
+            entry, op_name, view_args, view_kwargs, result_tensor, check_alias, on_built=alias_own_held_view
+        )
     # An ``out`` of another shape is not bound: the shim resizes it and copies into it.
     if result_tensor is not None and entry.out_shape not in (None, result_tensor.shape):
         result_tensor = None
@@ -1972,16 +1990,7 @@ def compile_and_run_view_aware(
         runtime = entry.runtime()
         if runtime is not None and entry.input_order is None:
             entry.input_order = _graph_input_order(runtime, tensors)
-            if declare_held_pv and held_key == (None,) and entry.input_order == (0,):
-                # Another op can relocate the buffer, so read the runtime's config.
-                # pyrefly: ignore[missing-module-attribute]
-                from rebel.core.compilation._physical_view import _input_view_hashes  # noqa: PLC0415
-
-                (own_hash,) = _input_view_hashes(runtime, [0])
-                if own_hash is not None:
-                    register_compiled_op_alias(
-                        entry, op_module, options=compile_options, device_cache_key=(*device_cache_key, (own_hash,))
-                    )
+            alias_own_held_view(runtime)
         if isinstance(external_result, torch.Tensor):
             entry.out_shape = external_result.shape
             if result_tensor is not None and result_tensor.shape != entry.out_shape:
@@ -2014,7 +2023,7 @@ def compile_and_run_view_aware(
     return result_tensor
 
 
-def _run_with_aliased_out(entry, op_name, args, kwargs, out, check_alias):
+def _run_with_aliased_out(entry, op_name, args, kwargs, out, check_alias, *, on_built=None):
     """Run ``entry``'s program with ``out``, which shares storage with an input, bound
     as its output buffer.
 
@@ -2030,6 +2039,9 @@ def _run_with_aliased_out(entry, op_name, args, kwargs, out, check_alias):
     of the program's own would prove nothing about a run that writes ``out``, so a
     call that cannot bind it raises before ``out`` is written. Nothing is installed
     in the C++ warm cache, whose hit path would run the program without the check.
+
+    ``on_built(runtime)`` runs once, after the first call for this key builds the
+    runtime and its input order is known.
     """
     unbound = f"{op_name}: out shares storage with an input but cannot be bound as the program's output"
     if out is None:
@@ -2043,6 +2055,8 @@ def _run_with_aliased_out(entry, op_name, args, kwargs, out, check_alias):
             entry.out_shape = result.shape
         if entry.runtime() is not None and entry.input_order is None:
             entry.input_order = _graph_input_order(entry.runtime(), tensors)
+            if on_built is not None:
+                on_built(entry.runtime())
     runtime = entry.runtime()
     if runtime is None or entry.input_order is None or entry.out_shape not in (None, out.shape):
         # Dynamo recompiled inside the callable or the call fell back, so which
