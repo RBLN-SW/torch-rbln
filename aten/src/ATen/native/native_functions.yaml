@@ -306,6 +306,12 @@
     PrivateUse1: relu_rbln
   tags: pointwise
 
+- func: relu_(Tensor(a!) self) -> Tensor(a!)
+  device_check: NoCheck   # TensorIterator
+  variants: function, method
+  dispatch:
+    PrivateUse1: relu_inplace_rbln
+
 # TODO: max/min with dim returns a tuple of (values, indices), which requires
 # special handling for multiple output tensors. Not yet supported.
 # - func: max.dim_max(Tensor self, int dim, bool keepdim=False, *, Tensor(a!) max, Tensor(b!) max_values) -> (Tensor(a!) values, Tensor(b!) indices)

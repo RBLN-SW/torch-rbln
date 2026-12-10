@@ -120,6 +120,7 @@ _EXEMPT_EXPRS = [
     ("gelu", "torch.nn.functional.gelu(a)"),
     ("gelu_tanh", "torch.nn.functional.gelu(a, approximate='tanh')"),
     ("relu", "torch.relu(a)"),
+    ("relu_", "torch.relu_(a + 0)"),
     ("softmax", "torch.softmax(a, -1)"),
     ("maximum", "torch.maximum(a, b)"),
     ("minimum", "torch.minimum(a, b)"),
