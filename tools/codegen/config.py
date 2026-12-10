@@ -48,6 +48,9 @@ class OpCategories:
     }
 
     COMPARE_OPS: ClassVar[set[str]] = {"logical_not", "ne", "eq", "gt", "ge", "lt", "le"}
+    # Ops whose integer result promotes to the default float dtype (PyTorch's
+    # INT_TO_FLOAT type promotion). `div` does so only without `rounding_mode`.
+    INT_TO_FLOAT_OPS: ClassVar[set[str]] = {"div", "rsqrt", "sigmoid", "log"}
     # TODO: for cat only, violation if in_tensor(array) and out tensor are same
     #       data_ptr. need to check if other OPs need this check too
     SINGLE_MEM_LOC_OUT_VIOLATION_OPS: ClassVar[set[str]] = {"cat"}

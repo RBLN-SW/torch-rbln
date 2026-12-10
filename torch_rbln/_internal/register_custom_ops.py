@@ -4,12 +4,12 @@ import torch
 
 from torch_rbln._internal.ops_utils import (
     _detect_view_recipe,
+    check_out_result_dtype,
     compile_and_run_view_aware,
     cpu_fallback_path,
     finalize_output_tensor,
     get_fallback_reason,
     handle_empty_binary,
-    is_type_promotion_allowed,
 )
 
 
@@ -52,13 +52,15 @@ def pow_tensor_scalar_out_rbln(self, exponent, *, out):
         msg = "pow.Tensor_Scalar expects scalar exponent (int/float), not tensor."
         raise TypeError(msg)
 
-    # Validate device/dtype match (preserved from original implementation)
     if self.device != out.device:
         msg = f"Input device {self.device} does not match output device {out.device}."
         raise RuntimeError(msg)
-    if self.dtype != out.dtype and not is_type_promotion_allowed((self,), out):
-        msg = f"Unsafe cast: input has dtype {self.dtype} but output tensor has dtype {out.dtype}."
+
+    result_dtype = torch.result_type(self, exponent)
+    if isinstance(exponent, int) and exponent < 0 and not (result_dtype.is_floating_point or result_dtype.is_complex):
+        msg = "Integers to negative integer powers are not allowed."
         raise RuntimeError(msg)
+    check_out_result_dtype((self, exponent), out)
 
     if self.numel() == 0:
         result_tensor, _ = handle_empty_binary((self,))

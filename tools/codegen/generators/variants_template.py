@@ -174,14 +174,30 @@ def {kernel_name}(*args, **kwargs):
 """
 
         @staticmethod
-        def dtype_default() -> str:
-            """Generate default dtype validation."""
-            return """    if input_dtype is not None and input_dtype != out_tensor.dtype:
+        def dtype_default(*, check_result: bool, int_to_float: bool, skip_args: list[int]) -> str:
+            """Generate default dtype validation.
+
+            With `check_result`, the promoted result dtype is checked against `out`
+            first, because the input-dtype check below does not see Python scalars.
+            """
+            code = ""
+            if check_result:
+                options = ""
+                if int_to_float:
+                    options += ", kwargs, int_to_float=True"
+                if skip_args:
+                    options += f", skip_args={tuple(skip_args)!r}"
+                code += f"""    check_out_result_dtype(args, out_tensor{options})
+"""
+            return (
+                code
+                + """    if input_dtype is not None and input_dtype != out_tensor.dtype:
         if not is_type_promotion_allowed(args, out_tensor):
             raise RuntimeError(
                 f"Unsafe cast: input has dtype {input_dtype} but output tensor has dtype {out_tensor.dtype}."
             )
 """
+            )
 
     class FunctionVariants:
         """Templates for different function variants."""

@@ -26,12 +26,13 @@ from unittest import mock
 import pytest
 import rebel._C
 import torch
+from torch.testing import make_tensor
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
 from torch.testing._internal.common_utils import instantiate_parametrized_tests, parametrize, run_tests, TestCase
 
 import torch_rbln._C
 import torch_rbln.memory
-from test.utils import run_in_isolated_process, SUPPORTED_DTYPES
+from test.utils import DISPATCH_DTYPES, run_in_isolated_process, SUPPORTED_DTYPES
 from torch_rbln import _C, _host_registration as admission
 from torch_rbln._internal.env_utils import host_registration_profile
 
@@ -103,11 +104,14 @@ class TestAliasedTensors(TestCase):
         self.assertEqual(input.data_ptr(), other.data_ptr())
         self._run_binary_op(binary_op, input, other)
 
-    @dtypes(*SUPPORTED_DTYPES)
+    @dtypes(*DISPATCH_DTYPES)
     @parametrize("binary_op", binary_ops)
     @parametrize("shape", shapes)
     def test_different_view_tensors_from_same_base_tensor(self, dtype, binary_op, shape):
-        x_base = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        if not dtype.is_floating_point:
+            x_base = make_tensor(shape, dtype=dtype, device=self.rbln_device, low=-2, high=2)
+        else:
+            x_base = torch.randn(shape, dtype=dtype, device=self.rbln_device)
 
         x_view = x_base.view(shape)
         self.assertEqual(x_view.size(), x_base.size())
@@ -150,11 +154,14 @@ class TestAliasedTensors(TestCase):
         self.assertNotEqual(input.data_ptr(), other.data_ptr())
         self._run_binary_op(binary_op, input, other)
 
-    @dtypes(*SUPPORTED_DTYPES)
+    @dtypes(*DISPATCH_DTYPES)
     @parametrize("binary_op", binary_ops)
     @parametrize("shape", shapes)
     def test_mixed_base_and_view_tensors(self, dtype, binary_op, shape):
-        x_base = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        if not dtype.is_floating_point:
+            x_base = make_tensor(shape, dtype=dtype, device=self.rbln_device, low=-2, high=2)
+        else:
+            x_base = torch.randn(shape, dtype=dtype, device=self.rbln_device)
 
         x_view = x_base.view(shape)
         self.assertEqual(x_view.size(), x_base.size())

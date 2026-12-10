@@ -7,6 +7,7 @@ from itertools import permutations
 from typing import Any
 
 import torch
+from torch._prims_common import elementwise_dtypes, ELEMENTWISE_TYPE_PROMOTION_KIND
 from torch.utils._pytree import tree_flatten, tree_unflatten
 
 from torch_rbln import _C
@@ -157,6 +158,34 @@ def is_type_promotion_allowed(input_tensors, output_tensor):
     # Compare with output tensor dtype
     final_promoted_dtype = torch.promote_types(promoted_dtype, output_tensor.dtype)
     return final_promoted_dtype == output_tensor.dtype
+
+
+def check_out_result_dtype(args, out_tensor, kwargs=None, *, int_to_float=False, skip_args=()):
+    """Raise ``RuntimeError`` if the elementwise result cannot be cast to ``out``.
+
+    The dtype gates compare tensor dtypes only, so a Python scalar that promotes an
+    integer input to a float result (``torch.add(int64, 1.5, out=int64)``) passes
+    them. This check promotes the tensor and number operands in ``args``, except the
+    positions in ``skip_args``. ``int_to_float`` promotes an integer result to the
+    default float dtype unless ``kwargs`` sets ``rounding_mode``, as ``div`` does.
+    A floating-point or complex ``out`` is not checked.
+    """
+    if out_tensor.is_floating_point() or out_tensor.is_complex():
+        return
+    if kwargs is not None and kwargs.get("rounding_mode") is not None:
+        int_to_float = False
+    operands = [
+        arg
+        for i, arg in enumerate(args)
+        if i not in skip_args and isinstance(arg, (torch.Tensor, bool, int, float, complex))
+    ]
+    if not operands:
+        return
+    kind = ELEMENTWISE_TYPE_PROMOTION_KIND.INT_TO_FLOAT if int_to_float else ELEMENTWISE_TYPE_PROMOTION_KIND.DEFAULT
+    _, result_dtype = elementwise_dtypes(*operands, type_promotion_kind=kind)
+    if not torch.can_cast(result_dtype, out_tensor.dtype):
+        msg = f"result type {result_dtype} can't be cast to the desired output type {out_tensor.dtype}"
+        raise RuntimeError(msg)
 
 
 def is_type_promotion_allowed_dtype(input_dtypes, output_dtype):
@@ -1808,10 +1837,9 @@ def compile_and_run_view_aware(
             **kwargs_filtered,
         )
 
-    # Supported-dtype div with rounding_mode trunc/floor: the device kernel returns
-    # wrong values for entire output rows (not ULP drift), so route it to cpu_fallback.
-    # Plain div (no rounding_mode) and fp32 div are unaffected. (verified 2026-05-07:
-    # trunc on (357,789), row 338 came back all 0.0/-0.0)
+    # Rounded div can return incorrect rows in the floating-point device kernel.
+    # Keep int64 on the PyTorch CPU path as well: the compiler's host kernel
+    # traps on integer division by zero instead of raising a Python error.
     if op_name == "aten::div":
         rmode = kwargs_filtered.get("rounding_mode")
         if rmode in ("trunc", "floor"):
