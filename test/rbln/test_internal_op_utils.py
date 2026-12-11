@@ -1103,6 +1103,12 @@ class TestEmptyInputOps(TestCase):
             with self.subTest(case=name):
                 self._check(torch.bmm, torch.randn(s1, dtype=torch.float16), torch.randn(s2, dtype=torch.float16))
 
+    def test_full_max_min_of_empty_raises(self):
+        x = torch.empty(0, 64, dtype=torch.float16, device="rbln")
+        for op in (torch.max, torch.min):
+            with self.subTest(op=op.__name__), self.assertRaisesRegex(RuntimeError, "Expected reduction dim"):
+                op(x)
+
     def test_where_with_empty_operand(self):
         cases = {
             "broadcast": (torch.zeros(0, 1, dtype=torch.bool), torch.empty(0, 64), torch.randn(1, 64)),
