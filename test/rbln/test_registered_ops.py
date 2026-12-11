@@ -806,7 +806,9 @@ class TestRegisteredPythonOps(TestCase):
     def test_unary(self, dtype, shape, op):
         """Test tanh and relu with various shapes"""
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        fallbacks_before = _C._dispatch_fallback_by_op()
         result = op(x)
+        self.assertEqual(_C._dispatch_fallback_by_op(), fallbacks_before)
         expected = op(x.cpu())
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
@@ -817,7 +819,9 @@ class TestRegisteredPythonOps(TestCase):
     def test_sqrt(self, dtype, shape):
         """Test sqrt op with various shapes"""
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device).abs() + 0.1
+        fallbacks_before = _C._dispatch_fallback_by_op()
         result = torch.sqrt(x)
+        self.assertEqual(_C._dispatch_fallback_by_op(), fallbacks_before)
         expected = torch.sqrt(x.cpu())
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
@@ -829,7 +833,9 @@ class TestRegisteredPythonOps(TestCase):
     def test_gelu(self, dtype, shape, approximate):
         """Test gelu op with various shapes"""
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        fallbacks_before = _C._dispatch_fallback_by_op()
         result = torch.nn.functional.gelu(x, approximate=approximate)
+        self.assertEqual(_C._dispatch_fallback_by_op(), fallbacks_before)
         expected = torch.nn.functional.gelu(x.cpu(), approximate=approximate)
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
