@@ -8,6 +8,7 @@
 #include <ATen/native/rbln/RBLNStrideUtils.h>
 #include <ATen/native/rbln/RBLNStridedV2V.h>
 #include <ATen/native/rbln/RBLNTensorUtils.h>
+#include <ATen/native/rbln/RBLNViewLayout.h>
 #include <ATen/ops/empty.h>
 #include <ATen/ops/empty_strided.h>
 #include <c10/rbln/RBLNFunctions.h>
@@ -543,6 +544,33 @@ void tensor_copy_from_rbln_to_rbln(
   tensor_copy_from_cpu_to_rbln(cpu_src, rbln_dst);
 }
 
+// A tagged side is read through its view layout. Pairs that also cast or
+// broadcast stage the tagged side on the host first.
+bool copy_through_view_layouts(const at::Tensor& src, const at::Tensor& dst) {
+  const auto src_layout = view_layout_of(src);
+  const auto dst_layout = view_layout_of(dst);
+  if (src_layout == 0 && dst_layout == 0) {
+    return false;
+  }
+  if (src.scalar_type() == dst.scalar_type() && src.sizes() == dst.sizes() &&
+      (src.device() == dst.device() || !src.device().is_privateuseone() ||
+       !dst.device().is_privateuseone())) {
+    layout_copy(dst, src, dst_layout, src_layout);
+    return true;
+  }
+  if (src_layout != 0) {
+    auto host = at::empty(src.sizes(), src.options().device(at::kCPU));
+    layout_copy(host, src, 0, src_layout);
+    dst.copy_(host);
+    return true;
+  }
+  const auto host = src.to(at::kCPU, dst.scalar_type())
+                        .expand(dst.sizes())
+                        .contiguous();
+  layout_copy(dst, host, dst_layout, 0);
+  return true;
+}
+
 void copy_impl_rbln(const at::Tensor& src, const at::Tensor& dst) {
   RBLN_SCOPE_GUARD();
   RBLN_LOG_DEBUG(
@@ -574,6 +602,10 @@ void copy_impl_rbln(const at::Tensor& src, const at::Tensor& dst) {
       "Destination tensor must have positive numel, got {}",
       dst_numel);
 
+  if (copy_through_view_layouts(src, dst)) {
+    return;
+  }
+
   const auto src_device = src.device();
   const auto dst_device = dst.device();
   if (src_device.is_cpu() && dst_device.is_privateuseone()) {
@@ -594,6 +626,11 @@ void copy_impl_rbln(const at::Tensor& src, const at::Tensor& dst) {
 void copy_impl_rbln_async(const at::Tensor& src, const at::Tensor& dst) {
   RBLN_SCOPE_GUARD();
   RBLN_LOG_DEBUG("Attempting async copy");
+
+  if (view_layout_of(src) != 0 || view_layout_of(dst) != 0) {
+    copy_impl_rbln(src, dst);
+    return;
+  }
 
   const auto src_device = src.device();
   const auto dst_device = dst.device();
@@ -714,7 +751,8 @@ at::Tensor clone_rbln(
   // source elements are contiguous in storage, so a single
   // c10::rbln::memcpy_v2v moves them to a freshly allocated output without
   // going through aten::copy_'s dispatch + TensorIterator path.
-  const bool direct_d2d_eligible = self.is_contiguous() &&
+  const bool direct_d2d_eligible = view_layout_of(self) == 0 &&
+      self.is_contiguous() &&
       self.storage_offset() == 0 &&
       static_cast<int64_t>(self.storage().nbytes()) ==
           self.numel() * self.element_size();
@@ -984,6 +1022,20 @@ void _foreach_copy__rbln(
     const bool src_dev = s.device().is_privateuseone();
     const bool dst_cpu = dst.device().is_cpu();
     const bool src_cpu = s.device().is_cpu();
+
+    const auto dst_layout = view_layout_of(dst);
+    const auto src_layout = view_layout_of(s);
+    if (dst_layout != 0 || src_layout != 0) {
+      if (dst_dev && src_dev && dst.device() == s.device()) {
+        v2v_batch.set_layouts(src_layout, dst_layout);
+        strided_v2v_copy(dst, s, v2v_batch);
+        v2v_batch.set_layouts(0, 0);
+        v2v_batched.emplace_back(dst, s);
+      } else {
+        dst.copy_(s, non_blocking);
+      }
+      continue;
+    }
 
     // Pinned + non_blocking is the one genuinely asynchronous per-pair case
     // (pageable host memory downgrades to sync). The multi entrypoints are

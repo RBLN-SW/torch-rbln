@@ -6,6 +6,7 @@
 #include <c10/rbln/detail/RBLNCopyBatchImpl.h>
 #include <c10/util/ScopeExit.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <utility>
@@ -34,6 +35,11 @@ void submit_one_call(
     bulk(group);
     return;
   } catch (const c10::Error& e) {
+    if (std::any_of(group.begin(), group.end(), [](const Desc& d) {
+          return d.layout != 0;
+        })) {
+      throw;
+    }
     // PROFILER (cold branch): the batched host<->device entrypoint refused this
     // group; the per-entry loop below has no inter-copy constraint.
     c10::rbln::prof::record_bounce(
@@ -129,6 +135,11 @@ void H2VBatch::enqueue_strided(
       dst_byte_strides);
 }
 
+void H2VBatch::set_layouts(uint64_t src_layout, uint64_t dst_layout) {
+  impl_->st.src_layout = src_layout;
+  impl_->st.dst_layout = dst_layout;
+}
+
 void H2VBatch::submit() {
   if (!impl_ || impl_->st.pending.empty()) {
     return;
@@ -182,6 +193,11 @@ void V2HBatch::enqueue_strided(
       outer_sizes,
       src_byte_strides,
       dst_byte_strides);
+}
+
+void V2HBatch::set_layouts(uint64_t src_layout, uint64_t dst_layout) {
+  impl_->st.src_layout = src_layout;
+  impl_->st.dst_layout = dst_layout;
 }
 
 void V2HBatch::submit() {

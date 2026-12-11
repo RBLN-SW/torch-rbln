@@ -5,6 +5,7 @@ cache management, memory statistics, and memory monitoring capabilities.
 """
 
 import contextlib
+import math
 import operator
 import os
 import sys
@@ -49,6 +50,14 @@ __all__ = [
     "reset_peak_memory_stats",
     "set_device_alloc",
     "set_device_layout_like",
+    "ViewLayout",
+    "view_layout",
+    "set_view_layout",
+    "get_view_layout",
+    "mark_multi_view",
+    "copy_",
+    "foreach_copy_",
+    "to_host",
 ]
 
 
@@ -86,6 +95,105 @@ def set_device_alloc(
         ])
     """
     torch_rbln._C._set_device_alloc(tensor, placements, tensor.dtype if physical_dtype is None else physical_dtype)
+
+
+class ViewLayout(NamedTuple):
+    """How a ``(dtype, shape)`` view of a storage lies on the storage's device memory.
+
+    One KV buffer can be read by layers that view it with different shapes, and the
+    compiler can cut each view on a different axis. The storage keeps one device
+    layout (the view it was bound with); a ``ViewLayout`` names another view's.
+    """
+
+    id: int
+    dtype: torch.dtype
+    shape: tuple[int, ...]
+    placements: tuple[DevicePlacement, ...]
+
+
+def view_layout(dtype: torch.dtype, shape: Sequence[int], placements: Sequence[DevicePlacement]) -> ViewLayout:
+    """Register the layout of a view that covers a whole storage as ``(dtype, shape)``.
+
+    ``placements`` follow :func:`set_device_alloc`. They must name the same
+    ``(node, chiplet)`` areas, of the same sizes, as the storage's bound layout.
+    """
+    placements = tuple(DevicePlacement(*p) for p in placements)
+    layout_id = torch_rbln._C._create_view_layout(dtype, list(shape), placements)
+    return ViewLayout(layout_id, dtype, tuple(shape), placements)
+
+
+def mark_multi_view(tensor: torch.Tensor) -> None:
+    """Mark ``tensor``'s storage as read through more than one view layout.
+
+    From then on a partial copy of it that names no layout raises, instead of
+    moving bytes through the bound layout.
+    """
+    torch_rbln._C._mark_multi_view(tensor)
+
+
+def set_view_layout(tensor: torch.Tensor, layout: ViewLayout | None) -> None:
+    """Tag ``tensor`` so that copies of it, and of every view derived from it, use ``layout``.
+
+    Plain ``copy_``, ``_foreach_copy_``, ``clone``, ``.cpu()`` and ``.to()`` read the
+    tag. Tagging also marks the storage as multi-view. ``None`` clears the tag.
+    """
+    if layout is None:
+        torch_rbln._C._set_view_layout(tensor, 0)
+        return
+    _check_layout_covers(tensor, layout)
+    torch_rbln._C._set_view_layout(tensor, layout.id)
+    torch_rbln._C._mark_multi_view(tensor)
+
+
+def get_view_layout(tensor: torch.Tensor) -> int:
+    """Return the view layout id ``tensor`` is tagged with, 0 when untagged."""
+    return torch_rbln._C._get_view_layout(tensor)
+
+
+def _check_layout_covers(tensor: torch.Tensor, layout: ViewLayout) -> None:
+    nbytes = math.prod(layout.shape) * torch.empty((), dtype=layout.dtype).element_size()
+    if nbytes != tensor.untyped_storage().nbytes():
+        msg = f"view layout covers {nbytes} bytes, the tensor's storage has {tensor.untyped_storage().nbytes()}"
+        raise ValueError(msg)
+
+
+def _layout_id(layout: ViewLayout | int | None) -> int:
+    if layout is None:
+        return 0
+    return layout if isinstance(layout, int) else layout.id
+
+
+def copy_(
+    dst: torch.Tensor,
+    src: torch.Tensor,
+    layout: ViewLayout | None = None,
+    *,
+    src_layout: ViewLayout | None = None,
+) -> torch.Tensor:
+    """Copy ``src`` into ``dst`` with the RBLN sides read through ``layout``.
+
+    ``layout`` applies to both sides; ``src_layout`` overrides it for the source.
+    Tags on the tensors are ignored. Same dtype and shape only.
+    """
+    torch_rbln._C._layout_copy_(dst, src, _layout_id(layout), _layout_id(src_layout or layout))
+    return dst
+
+
+def foreach_copy_(
+    dsts: Sequence[torch.Tensor],
+    srcs: Sequence[torch.Tensor],
+    layouts: Sequence[ViewLayout | None],
+) -> None:
+    """Batched device-to-device :func:`copy_`, one layout per pair, one runtime call."""
+    ids = [_layout_id(layout) for layout in layouts]
+    torch_rbln._C._layout_foreach_copy_(list(dsts), list(srcs), ids, ids)
+
+
+def to_host(tensor: torch.Tensor, layout: ViewLayout | None) -> torch.Tensor:
+    """Read ``tensor`` to a new CPU tensor through ``layout``."""
+    host = torch.empty(tensor.shape, dtype=tensor.dtype)
+    torch_rbln._C._layout_copy_(host, tensor, 0, _layout_id(layout))
+    return host
 
 
 def _normalize_device(device: int | str | torch.device | None) -> torch.device:

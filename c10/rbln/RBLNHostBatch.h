@@ -4,6 +4,7 @@
 #include <c10/util/ArrayRef.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 
 namespace c10::rbln {
@@ -64,6 +65,12 @@ class C10_RBLN_API H2VBatch {
       c10::IntArrayRef dst_byte_strides);
 
   /** @brief Flush pending entries, one bulk call per device. Idempotent. */
+  /**
+   * @brief View layouts the next enqueued entries read their device sides
+   * through; 0 keeps the storage's bound layout.
+   */
+  void set_layouts(uint64_t src_layout, uint64_t dst_layout);
+
   void submit();
 
   /** @brief Pending (un-submitted) entry count. Tests / debug. */
@@ -111,6 +118,12 @@ class C10_RBLN_API V2HBatch {
       c10::IntArrayRef dst_byte_strides);
 
   /** @brief Flush pending entries, one bulk call per device. Idempotent. */
+  /**
+   * @brief View layouts the next enqueued entries read their device sides
+   * through; 0 keeps the storage's bound layout.
+   */
+  void set_layouts(uint64_t src_layout, uint64_t dst_layout);
+
   void submit();
 
   /** @brief Pending (un-submitted) entry count. Tests / debug. */

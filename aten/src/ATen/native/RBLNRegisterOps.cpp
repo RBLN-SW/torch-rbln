@@ -2,6 +2,7 @@
 #include <ATen/core/VariableHooksInterface.h>
 #include <ATen/native/rbln/RBLNCPUFallback.h>
 #include <ATen/native/rbln/RBLNCopy.h>
+#include <ATen/native/rbln/RBLNViewLayout.h>
 #include <ATen/native/rbln/RBLNRepeat.h>
 #include <ATen/native/rbln/RBLNResize.h>
 #include <ATen/native/rbln/RBLNTensorAdvancedIndexing.h>
@@ -173,6 +174,47 @@ TORCH_LIBRARY(torch_rbln, m) {
   m.def("copy_strided_view(Tensor src, Tensor(a!) out) -> bool");
 }
 
+namespace {
+using at::native::rbln::inherit_view_layout;
+
+at::Tensor view_rbln(const at::Tensor& self, c10::IntArrayRef size) {
+  return inherit_view_layout(at::native::view(self, size), self);
+}
+at::Tensor view_dtype_rbln(const at::Tensor& self, c10::ScalarType dtype) {
+  return inherit_view_layout(at::native::view_dtype(self, dtype), self);
+}
+at::Tensor as_strided_rbln(
+    const at::Tensor& self,
+    c10::IntArrayRef size,
+    c10::IntArrayRef stride,
+    std::optional<int64_t> storage_offset) {
+  return inherit_view_layout(
+      at::native::as_strided_tensorimpl(self, size, stride, storage_offset),
+      self);
+}
+at::Tensor reshape_alias_rbln(
+    const at::Tensor& self,
+    c10::IntArrayRef sizes,
+    c10::IntArrayRef strides) {
+  return inherit_view_layout(
+      at::native::_reshape_alias(self, sizes, strides), self);
+}
+at::Tensor unfold_rbln(
+    const at::Tensor& self,
+    int64_t dimension,
+    int64_t size,
+    int64_t step) {
+  return inherit_view_layout(
+      at::native::unfold(self, dimension, size, step), self);
+}
+at::Tensor unsafe_view_rbln(const at::Tensor& self, c10::IntArrayRef size) {
+  return inherit_view_layout(at::native::_unsafe_view(self, size), self);
+}
+at::Tensor alias_rbln(const at::Tensor& self) {
+  return inherit_view_layout(at::native::alias(self), self);
+}
+} // namespace
+
 // ATen operations registration for the RBLN backend (PrivateUse1)
 TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
   // Operations that use the device runtime API
@@ -212,14 +254,17 @@ TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) {
   // These operations only manipulate tensor metadata and do not require
   // device computation, so they don't move tensors to CPU in the fallback
   // sequence but simply manipulate the metadata.
-  m.impl("view", TORCH_FN(at::native::view));
-  m.impl("as_strided", TORCH_FN(at::native::as_strided_tensorimpl));
-  m.impl("_reshape_alias", TORCH_FN(at::native::_reshape_alias));
+  // The view primitives carry the view-layout tag of their input
+  // (RBLNViewLayout.h): every view op a tagged KV view goes through ends here.
+  m.impl("view", TORCH_FN(view_rbln));
+  m.impl("view.dtype", TORCH_FN(view_dtype_rbln));
+  m.impl("as_strided", TORCH_FN(as_strided_rbln));
+  m.impl("_reshape_alias", TORCH_FN(reshape_alias_rbln));
   m.impl("set_.source_Tensor", TORCH_FN(at::native::set_tensor_));
   m.impl("set_.source_Storage", TORCH_FN(at::native::set_));
-  m.impl("unfold", TORCH_FN(at::native::unfold));
-  m.impl("_unsafe_view", TORCH_FN(at::native::_unsafe_view));
-  m.impl("alias", TORCH_FN(at::native::alias));
+  m.impl("unfold", TORCH_FN(unfold_rbln));
+  m.impl("_unsafe_view", TORCH_FN(unsafe_view_rbln));
+  m.impl("alias", TORCH_FN(alias_rbln));
   // Note: view_as_real falls back to CPU because conjugate is not supported
   m.impl(
       "view_as_real",
