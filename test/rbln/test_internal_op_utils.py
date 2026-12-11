@@ -1052,6 +1052,46 @@ class TestEmptyHandlersOnSecondDevice(TestCase):
         for name, call in mixed.items():
             with self.subTest(op=name), self.assertRaisesRegex(RuntimeError, "same device"):
                 call()
+        # A CPU 0-dim operand is allowed, as in upstream.
+        self.assertEqual((self._empty(0, 64) + torch.tensor(2.0)).device, self.device)
+
+
+@pytest.mark.torch_rbln_only
+@pytest.mark.npu(count=1)
+class TestEmptyInputOps(TestCase):
+    """Ops with an empty operand match the CPU result without compiling a program.
+
+    Last dims are multiples of 64 so a non-empty call would reach the device.
+    """
+
+    def setUp(self):
+        super().setUp()
+        _C._dispatch_fallback_by_op_reset()
+
+    def tearDown(self):
+        fallbacks = {op: n for op, n in dict(_C._dispatch_fallback_by_op()).items() if n}
+        self.assertEqual(fallbacks, {})
+        super().tearDown()
+
+    def _check(self, op, *cpu_args):
+        expected = op(*cpu_args)
+        # A CPU 0-dim operand stays on the host, as a Python scalar tensor would.
+        actual = op(*[a if a.dim() == 0 else a.to("rbln") for a in cpu_args])
+        self.assertEqual(actual.device.type, "rbln")
+        self.assertEqual(actual.cpu(), expected, exact_dtype=True)
+
+    def test_binary_with_one_empty_operand(self):
+        empty = torch.empty(0, 64, dtype=torch.float16)
+        others = {
+            "row": torch.randn(64, dtype=torch.float16),
+            "cpu scalar": torch.tensor(2.0, dtype=torch.float16),
+            "size-1 dim": torch.randn(1, 64, dtype=torch.float16),
+        }
+        for op in (torch.add, torch.mul, torch.maximum, torch.eq):
+            for name, other in others.items():
+                with self.subTest(op=op.__name__, other=name):
+                    self._check(op, empty, other)
+                    self._check(op, other, empty)
 
 
 instantiate_device_type_tests(TestInternalOpUtils, globals(), only_for="privateuse1")
@@ -1060,6 +1100,7 @@ instantiate_device_type_tests(TestTorchDispatchModeWithRbln, globals(), only_for
 instantiate_device_type_tests(TestWarmCacheNonContigOut, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestCpuFallbackOptionalTensor, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestEmptyHandlersOnSecondDevice, globals(), only_for="privateuse1")
+instantiate_device_type_tests(TestEmptyInputOps, globals(), only_for="privateuse1")
 
 if __name__ == "__main__":
     run_tests()

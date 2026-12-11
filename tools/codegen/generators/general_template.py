@@ -72,7 +72,7 @@ class GeneralTemplates:
         def broadcastable() -> str:
             """Generate empty tensor handling for broadcastable operations."""
             return """    args = broadcast_args_general(tensor_args, args)
-    if tensor_args and all(a.numel() == 0 for a in tensor_args):   # for handling empty tensor
+    if any(a.numel() == 0 for a in tensor_args):   # an empty operand broadcasts to an empty result
         return handle_empty_binary(args)
 """
 
