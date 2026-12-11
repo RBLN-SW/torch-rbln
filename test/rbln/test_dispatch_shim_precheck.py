@@ -441,13 +441,11 @@ class TestDispatchShimLastDimOneBroadcast(TestCase):
         self.assertEqual((x * s).cpu(), x.cpu() * s.cpu())
         self.assertGreater(_C._warmcache_size(), 0, "mul is align-exempt and must install a device entry")
 
-    def test_empty_output_keeps_the_cpu_fallback(self) -> None:
+    def test_empty_output_installs_no_device_entry(self) -> None:
         x_cpu = torch.empty((4, 0), dtype=torch.float16)
         s_cpu = torch.ones((4, 1), dtype=torch.float16)
         x, s = x_cpu.to("rbln"), s_cpu.to("rbln")
-        _C._dispatch_fallback_by_op_reset()
         self.assertEqual((x * s).cpu(), x_cpu * s_cpu)
-        self.assertTrue(any(name.startswith("aten::mul") and count for name, count in _C._dispatch_fallback_by_op()))
         self.assertEqual(_C._warmcache_size(), 0)
 
 

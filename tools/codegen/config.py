@@ -224,9 +224,9 @@ class OpCategories:
     # Maps category Set -> template method name in EmptyTensor class
     # Order matters: checked in sequence, first match wins
     EMPTY_TENSOR_HANDLING_MAP: ClassVar[list[tuple[set[str], str]]] = [
-        (REDUCTION_OPS, "reduction"),
+        (REDUCTION_OPS | {"max", "min"}, "reduction"),
         (BROADCASTABLE_OPS, "broadcastable"),
-        ({"mm"}, "mm"),
+        ({"mm", "bmm"}, "mm"),
         ({"where"}, "where"),
         ({"masked_fill"}, "masked_fill"),
         ({"addmm"}, "addmm"),

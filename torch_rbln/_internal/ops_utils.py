@@ -76,6 +76,27 @@ def _estimate_mm_shape(shape1, shape2):
     return (shape1[0], shape2[1])
 
 
+def _estimate_bmm_shape(shape1, shape2):
+    if len(shape1) != 3 or len(shape2) != 3 or shape1[0] != shape2[0]:
+        msg = "bmm input shapes are unmatched"
+        raise RuntimeError(msg)
+    return (shape1[0], *_estimate_mm_shape(shape1[1:], shape2[1:]))
+
+
+def _empty_result_device(tensors):
+    """Return the device of an empty-input result.
+
+    Raises on the device mix upstream rejects. A CPU 0-dim tensor may join
+    tensors on another device, as in upstream.
+    """
+    devices = {t.device for t in tensors if not (t.device.type == "cpu" and t.dim() == 0)}
+    if len(devices) > 1:
+        first, second = sorted(map(str, devices))[:2]
+        msg = f"Expected all tensors to be on the same device, but found at least two devices, {first} and {second}!"
+        raise RuntimeError(msg)
+    return devices.pop() if devices else tensors[0].device
+
+
 def _needs_broadcast(tensor_args):
     if len(tensor_args) <= 1:
         return False
@@ -330,23 +351,26 @@ def to_cpu(x):
 
 def handle_empty_reduction(op, input: torch.Tensor, dim: int | Sequence[int] | None = None, *, keepdim: bool = False):
     # Run the op on an empty host tensor: it gives upstream's identity value
-    # (0 for sum, NaN for mean), output shape and dim errors.
-    ret = op(torch.empty(input.shape, dtype=input.dtype), dim, keepdim=keepdim).to("rbln")
+    # (0 for sum, NaN for mean), output shape and dim errors. A full max or min
+    # takes no dim argument, and on an empty input it raises the upstream error.
+    host = torch.empty(input.shape, dtype=input.dtype)
+    ret = (op(host) if dim is None and not keepdim else op(host, dim, keepdim=keepdim)).to(input.device)
     return ret, ret.shape
 
 
 def handle_empty_mm(tensor_args):
-    result_shape = _estimate_mm_shape(tensor_args[0].shape, tensor_args[1].shape)
-    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device="rbln")
+    estimate_shape = _estimate_bmm_shape if tensor_args[0].dim() == 3 else _estimate_mm_shape
+    result_shape = estimate_shape(tensor_args[0].shape, tensor_args[1].shape)
+    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device=_empty_result_device(tensor_args))
     return ret, ret.shape
 
 
 def handle_empty_where(args):
-    condition = args[0]
-    # The result should have the same shape as the condition tensor
-    # The dtype is usually taken from 'x', following PyTorch's behavior
-    # No actual computation is needed since the condition is empty
-    ret = torch.empty_like(condition, dtype=args[1].dtype, device="rbln")
+    # The result has the broadcast shape of all three operands and the promoted
+    # dtype of x and y. No computation is needed since the result is empty.
+    tensors = args[:3]
+    shape = torch.broadcast_shapes(*[t.shape for t in tensors])
+    ret = torch.empty(shape, dtype=torch.result_type(args[1], args[2]), device=_empty_result_device(tensors))
     return ret, ret.shape
 
 
@@ -381,7 +405,7 @@ def handle_empty_binary(args):
         raise RuntimeError(msg)
     out_shape = torch.broadcast_shapes(*[t.shape for t in tensor_args])
     ref = tensor_args[0]
-    ret = torch.empty(out_shape, dtype=ref.dtype, device="rbln")
+    ret = torch.empty(out_shape, dtype=ref.dtype, device=_empty_result_device(tensor_args))
     return ret, ret.shape
 
 
@@ -451,8 +475,10 @@ def broadcast_args_general(tensor_args, args):
 
 def handle_empty_addmm(tensor_args, beta):
     result_shape = _estimate_mm_shape(tensor_args[1].shape, tensor_args[2].shape)
-    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device="rbln")
-    ret.add_(tensor_args[0], alpha=beta)
+    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device=_empty_result_device(tensor_args))
+    # Upstream ignores the bias when beta is 0, so NaN in it does not propagate.
+    if beta != 0:
+        ret.add_(tensor_args[0], alpha=beta)
     return ret, ret.shape
 
 
@@ -466,7 +492,7 @@ def addmm_broadcast_args(tensor_args):
 
 
 def handle_empty_linear(tensor_args):
-    """Handle linear operation when input tensor is empty (numel == 0).
+    """Handle linear operation when input or weight is empty (numel == 0).
 
     Linear operation: output = input @ weight.T + bias
 
@@ -475,30 +501,34 @@ def handle_empty_linear(tensor_args):
     - weight shape: [out_features, in_features]
     - output shape: [..., out_features]
 
-    When input is empty (e.g., [0, 3]), output is also empty (e.g., [0, 4])
-    regardless of weight/bias values.
+    When a batch dim of input is 0 (e.g., [0, 3]), output is also empty (e.g., [0, 4])
+    When only in_features is 0 (e.g., [2, 0]), output has elements (e.g., [2, 4]):
+    input @ weight.T is an empty sum, so output is bias, or zeros without a bias.
 
     Args:
         tensor_args: List of tensors [input, weight, bias (optional)]
 
     Returns:
-        tuple: (empty output tensor, output shape)
+        tuple: (output tensor, output shape)
     """
     input_tensor = tensor_args[0]
     weight_tensor = tensor_args[1]
+    bias_tensor = tensor_args[2] if len(tensor_args) > 2 else None
 
     # Output shape: input's batch dims + weight's out_features
     # input: [..., in_features], weight: [out_features, in_features]
     out_features = weight_tensor.shape[0]
     output_shape = [*input_tensor.shape[:-1], out_features]
 
-    ret = torch.empty(output_shape, dtype=input_tensor.dtype, device="rbln")
+    ret = torch.zeros(output_shape, dtype=input_tensor.dtype, device=_empty_result_device(tensor_args))
+    if bias_tensor is not None and ret.numel() != 0:
+        ret.copy_(bias_tensor)
     return ret, ret.shape
 
 
 def handle_empty_tensor(tensor_args):
     for a in tensor_args:
-        ret = torch.empty(a.shape, dtype=a.dtype, device="rbln")
+        ret = torch.empty(a.shape, dtype=a.dtype, device=a.device)
         return ret, ret.shape
     msg = "Can't find reference tensor for out"
     raise RuntimeError(msg)

@@ -20,6 +20,7 @@ from torch_rbln._internal.ops_utils import (
     extract_warm_cache_key,
     finalize_output_tensor,
     get_fallback_reason,
+    handle_empty_addmm,
     handle_empty_binary,
     handle_empty_linear,
     handle_empty_mm,
@@ -191,7 +192,7 @@ class TestInternalOpUtils(TestCase):
     def test_handle_empty_where(self):
         cond = torch.empty((4, 1), device="rbln", dtype=torch.bool)
         x = torch.full((4, 1), 7.5, device="rbln")
-        out, _ = handle_empty_where((cond, x, None))
+        out, _ = handle_empty_where((cond, x, x))
         self.assertEqual(out.shape, cond.shape)
         self.assertEqual(out.dtype, x.dtype)
 
@@ -1005,11 +1006,163 @@ class TestCpuFallbackOptionalTensor(TestCase):
         self.assertEqual(out_rbln.cpu(), out_cpu, atol=self.atol, rtol=self.rtol)
 
 
+@pytest.mark.npu(count=2)
+class TestEmptyHandlersOnSecondDevice(TestCase):
+    """An empty-input result lands on its input's device, not the current one."""
+
+    def setUp(self):
+        super().setUp()
+        torch.rbln.set_device(0)
+        self.device = torch.device("rbln:1")
+
+    def _empty(self, *shape, dtype=torch.float32):
+        return torch.empty(shape, dtype=dtype, device=self.device)
+
+    def test_handlers_keep_input_device(self):
+        cond = self._empty(0, dtype=torch.bool)
+        cases = {
+            "reduction": lambda: handle_empty_reduction(torch.sum, self._empty(0, 3), 0),
+            "mm": lambda: handle_empty_mm([self._empty(3, 0), self._empty(0, 4)]),
+            "where": lambda: handle_empty_where((cond, self._empty(0), self._empty(0))),
+            "binary": lambda: handle_empty_binary((self._empty(0), self._empty(0))),
+            "addmm": lambda: handle_empty_addmm([self._empty(3, 4), self._empty(3, 0), self._empty(0, 4)], 1),
+            "linear": lambda: handle_empty_linear([self._empty(3, 0), self._empty(5, 0)]),
+            "tensor": lambda: handle_empty_tensor([self._empty(0)]),
+        }
+        for name, handler in cases.items():
+            with self.subTest(handler=name):
+                out, _ = handler()
+                self.assertEqual(out.device, self.device)
+
+    def test_linear_and_where_keep_input_device(self):
+        # Both reach their empty handler without a device guard, so the
+        # current device (rbln:0) differs from the inputs' device there.
+        x, w, b = (t.to(self.device) for t in (torch.empty(3, 0), torch.empty(5, 0), torch.arange(1.0, 6.0)))
+        self.assertEqual(torch.nn.functional.linear(x, w, b).device, self.device)
+        cond = self._empty(0, dtype=torch.bool)
+        self.assertEqual(torch.where(cond, self._empty(0), self._empty(0)).device, self.device)
+
+    def test_empty_result_rejects_mixed_devices(self):
+        x = self._empty(3, 0)
+        mixed = {
+            "linear": lambda: torch.nn.functional.linear(torch.empty(3, 0), self._empty(5, 0)),
+            "where": lambda: torch.where(torch.empty(0, dtype=torch.bool), self._empty(0), self._empty(0)),
+            "mm across rbln devices": lambda: torch.mm(x, torch.empty(0, 4, device="rbln:0")),
+        }
+        for name, call in mixed.items():
+            with self.subTest(op=name), self.assertRaisesRegex(RuntimeError, "same device"):
+                call()
+        # A CPU 0-dim operand is allowed, as in upstream.
+        self.assertEqual((self._empty(0, 64) + torch.tensor(2.0)).device, self.device)
+
+
+@pytest.mark.torch_rbln_only
+@pytest.mark.npu(count=1)
+class TestEmptyInputOps(TestCase):
+    """Ops with an empty operand match the CPU result without compiling a program.
+
+    Last dims are multiples of 64 so a non-empty call would reach the device.
+    """
+
+    def setUp(self):
+        super().setUp()
+        _C._dispatch_fallback_by_op_reset()
+
+    def tearDown(self):
+        fallbacks = {op: n for op, n in dict(_C._dispatch_fallback_by_op()).items() if n}
+        self.assertEqual(fallbacks, {})
+        super().tearDown()
+
+    def _check(self, op, *cpu_args):
+        expected = op(*cpu_args)
+        # A CPU 0-dim operand stays on the host, as a Python scalar tensor would.
+        actual = op(*[a if a.dim() == 0 else a.to("rbln") for a in cpu_args])
+        self.assertEqual(actual.device.type, "rbln")
+        self.assertEqual(actual.cpu(), expected, exact_dtype=True)
+
+    def test_binary_with_one_empty_operand(self):
+        empty = torch.empty(0, 64, dtype=torch.float16)
+        others = {
+            "row": torch.randn(64, dtype=torch.float16),
+            "cpu scalar": torch.tensor(2.0, dtype=torch.float16),
+            "size-1 dim": torch.randn(1, 64, dtype=torch.float16),
+        }
+        for op in (torch.add, torch.mul, torch.maximum, torch.eq):
+            for name, other in others.items():
+                with self.subTest(op=op.__name__, other=name):
+                    self._check(op, empty, other)
+                    self._check(op, other, empty)
+
+    def test_bmm_with_empty_operand(self):
+        cases = {
+            "k=0": ((2, 3, 0), (2, 0, 64)),
+            "m=0": ((2, 0, 64), (2, 64, 64)),
+            "batch=0": ((0, 3, 64), (0, 64, 64)),
+        }
+        for name, (s1, s2) in cases.items():
+            with self.subTest(case=name):
+                self._check(torch.bmm, torch.randn(s1, dtype=torch.float16), torch.randn(s2, dtype=torch.float16))
+
+    def test_full_max_min_of_empty_raises(self):
+        x = torch.empty(0, 64, dtype=torch.float16, device="rbln")
+        for op in (torch.max, torch.min):
+            with self.subTest(op=op.__name__), self.assertRaisesRegex(RuntimeError, "Expected reduction dim"):
+                op(x)
+
+    @pytest.mark.usefixtures("enable_deploy_mode")  # keeps the NaN bias off the NaN/Inf CPU fallback
+    def test_addmm_with_empty_operand(self):
+        bias = torch.randn(3, 64, dtype=torch.float16)
+        k0 = (torch.empty(3, 0, dtype=torch.float16), torch.empty(0, 64, dtype=torch.float16))
+        self._check(lambda b, m1, m2: torch.addmm(b, m1, m2, beta=2, alpha=3), bias, *k0)
+        # beta=0 ignores the bias, NaN included.
+        self._check(lambda b, m1, m2: torch.addmm(b, m1, m2, beta=0), torch.full_like(bias, float("nan")), *k0)
+        rows0 = (torch.empty(0, 64, dtype=torch.float16), torch.randn(64, 64, dtype=torch.float16))
+        self._check(torch.addmm, torch.randn(64, dtype=torch.float16), *rows0)
+
+    def test_linear_with_empty_operand(self):
+        cases = {
+            "in_features=0": ((3, 0), (64, 0)),
+            "out_features=0": ((3, 64), (0, 64)),
+            "batch=0": ((0, 64), (64, 64)),
+        }
+        for name, (x_shape, w_shape) in cases.items():
+            x = torch.randn(x_shape, dtype=torch.float16)
+            w = torch.randn(w_shape, dtype=torch.float16)
+            b = torch.randn(w_shape[0], dtype=torch.float16)
+            with self.subTest(case=name):
+                self._check(torch.nn.functional.linear, x, w, b)
+                self._check(torch.nn.functional.linear, x, w)
+
+    def test_linear_backward_with_empty_features(self):
+        cases = {"in_features=0": ((3, 0), (64, 0)), "out_features=0": ((3, 64), (0, 64))}
+        for name, (x_shape, w_shape) in cases.items():
+            with self.subTest(case=name):
+                cpu = [torch.randn(s, dtype=torch.float16, requires_grad=True) for s in (x_shape, w_shape)]
+                dev = [t.detach().to("rbln").requires_grad_() for t in cpu]
+                for x, w in (cpu, dev):
+                    out = torch.nn.functional.linear(x, w)
+                    out.backward(torch.ones_like(out))
+                for c, d in zip(cpu, dev, strict=True):
+                    self.assertEqual(d.grad.cpu(), c.grad)
+
+    def test_where_with_empty_operand(self):
+        cases = {
+            "broadcast": (torch.zeros(0, 1, dtype=torch.bool), torch.empty(0, 64), torch.randn(1, 64)),
+            "empty x only": (torch.ones(1, dtype=torch.bool), torch.empty(0), torch.empty(0)),
+            "empty cond only": (torch.zeros(0, 1, dtype=torch.bool), torch.randn(64), torch.randn(64)),
+        }
+        for name, (cond, x, y) in cases.items():
+            with self.subTest(case=name):
+                self._check(torch.where, cond, x.half(), y.half())
+
+
 instantiate_device_type_tests(TestInternalOpUtils, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestOutTensors, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestTorchDispatchModeWithRbln, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestWarmCacheNonContigOut, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestCpuFallbackOptionalTensor, globals(), only_for="privateuse1")
+instantiate_device_type_tests(TestEmptyHandlersOnSecondDevice, globals(), only_for="privateuse1")
+instantiate_device_type_tests(TestEmptyInputOps, globals(), only_for="privateuse1")
 
 if __name__ == "__main__":
     run_tests()
