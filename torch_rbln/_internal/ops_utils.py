@@ -356,11 +356,11 @@ def handle_empty_mm(tensor_args):
 
 
 def handle_empty_where(args):
-    condition = args[0]
-    # The result should have the same shape as the condition tensor
-    # The dtype is usually taken from 'x', following PyTorch's behavior
-    # No actual computation is needed since the condition is empty
-    ret = torch.empty_like(condition, dtype=args[1].dtype, device=_empty_result_device(args[:3]))
+    # The result has the broadcast shape of all three operands and the promoted
+    # dtype of x and y. No computation is needed since the result is empty.
+    tensors = args[:3]
+    shape = torch.broadcast_shapes(*[t.shape for t in tensors])
+    ret = torch.empty(shape, dtype=torch.result_type(args[1], args[2]), device=_empty_result_device(tensors))
     return ret, ret.shape
 
 

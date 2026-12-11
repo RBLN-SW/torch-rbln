@@ -57,7 +57,7 @@ class GeneralTemplates:
         @staticmethod
         def where() -> str:
             """Generate empty tensor handling for where operations."""
-            return """    if args[0].numel() == 0:
+            return """    if any(a.numel() == 0 for a in args[:3]):
         return handle_empty_where(args)
 """
 

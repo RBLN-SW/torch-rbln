@@ -1093,6 +1093,16 @@ class TestEmptyInputOps(TestCase):
                     self._check(op, empty, other)
                     self._check(op, other, empty)
 
+    def test_where_with_empty_operand(self):
+        cases = {
+            "broadcast": (torch.zeros(0, 1, dtype=torch.bool), torch.empty(0, 64), torch.randn(1, 64)),
+            "empty x only": (torch.ones(1, dtype=torch.bool), torch.empty(0), torch.empty(0)),
+            "empty cond only": (torch.zeros(0, 1, dtype=torch.bool), torch.randn(64), torch.randn(64)),
+        }
+        for name, (cond, x, y) in cases.items():
+            with self.subTest(case=name):
+                self._check(torch.where, cond, x.half(), y.half())
+
 
 instantiate_device_type_tests(TestInternalOpUtils, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestOutTensors, globals(), only_for="privateuse1")
