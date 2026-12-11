@@ -2,6 +2,9 @@
 
 """Test suite for multi-device functionality of RBLN backend."""
 
+import os
+from unittest import mock
+
 import pytest
 import torch
 from torch import nn
@@ -315,6 +318,41 @@ class TestMultiDevice(TestCase):
 
         self.assertEqual(y.device, device1)
         self.assertEqual(x.cpu(), y.cpu())
+
+    def test_non_blocking_cross_device_counted(self):
+        x = torch.randn([4, 4], device="rbln:0")
+        with torch.rbln.explain() as p:
+            y = x.to("rbln:1", non_blocking=True)
+        site = p.dump()["hidden_host_bounce"]["by_site"]["nb_copy_sync_cross_device"]
+        self.assertEqual((site["count"], site["bytes"]), (1, 4 * 4 * 4))
+        self.assertEqual(x.cpu(), y.cpu())
+
+    def test_cross_device_copy_counted(self):
+        x = torch.randn([4, 4], device="rbln:0")
+        with torch.rbln.explain() as p:
+            y = x.to("rbln:1")
+        site = p.dump()["hidden_host_bounce"]["by_site"]["v2v_cross_device"]
+        self.assertEqual((site["count"], site["bytes"]), (1, 4 * 4 * 4))
+        self.assertEqual(x.cpu(), y.cpu())
+
+    def test_foreach_copy_cross_device_pair_counted(self):
+        s = torch.randn(8, device="rbln:0")
+        d0, d1 = torch.zeros(8, device="rbln:0"), torch.zeros(8, device="rbln:1")
+        with torch.rbln.explain() as p:
+            torch._foreach_copy_([d0, d1], [s, s])
+        by_site = p.dump()["hidden_host_bounce"]["by_site"]
+        self.assertEqual(by_site["foreach_copy_pair_cross_device"]["count"], 1)
+        self.assertEqual(by_site["v2v_cross_device"]["count"], 1)
+        self.assertEqual(d1.cpu(), s.cpu())
+
+    def test_non_blocking_cross_device_raises_when_disabled(self):
+        x = torch.randn([4, 4], device="rbln:0")
+        with mock.patch.dict(os.environ, {"TORCH_RBLN_DISABLE_FALLBACK": "compile_error,non_blocking_copy"}):
+            with self.assertRaisesRegex(RuntimeError, "different devices.*non_blocking_copy"):
+                x.to("rbln:1", non_blocking=True)
+            same = x.to("rbln:0", non_blocking=True, copy=True)
+        torch.rbln.synchronize()
+        self.assertEqual(same.cpu(), x.cpu())
 
     @dtypes(*SUPPORTED_DTYPES)
     def test_cuda_like_device_string(self, dtype):

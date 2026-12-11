@@ -97,11 +97,29 @@ _BOUNCE_SITES: tuple[tuple[str, str], ...] = (
     ("copy_h2d_noncontig_dst", "copy_: non-contiguous rbln dst pulled to host"),
     ("v2v_batch_to_per_entry", "batched v2v rejected -> per-entry"),
     ("host_batch_to_per_entry", "batched h2v/v2h rejected -> per-entry"),
+    ("nb_copy_sync_non_direct", "copy_(non_blocking): non-direct copy ran blocking"),
+    ("nb_copy_sync_pageable_host", "copy_(non_blocking): pageable host side ran blocking"),
+    ("nb_copy_sync_cross_device", "copy_(non_blocking): cross-device v2v ran blocking"),
+    ("copy_d2h_staging", "copy_: non-direct rbln src staged to host before the cpu copy"),
+    ("v2v_cross_device", "device->device copy across devices round-tripped host"),
+    ("v2v_batch_mixed_device", "v2v batch spanning devices -> per-entry"),
+    ("foreach_copy_list_overlap", "_foreach_copy_: pairs overlap -> whole list per-pair"),
+    ("foreach_copy_pair_convert", "_foreach_copy_: dtype/shape differ -> per-pair"),
+    ("foreach_copy_pair_self_overlap", "_foreach_copy_: dst may overlap itself -> per-pair"),
+    ("foreach_copy_pair_cross_device", "_foreach_copy_: pair across devices -> per-pair"),
+    ("foreach_copy_pair_noncontig_host", "_foreach_copy_: non-contiguous h2v/v2h pair -> per-pair"),
+    ("index_copy_dup_runs", "index_copy_: duplicate index -> one v2v submit per run"),
 )
-# Which sites are genuine host round-trips. The two batch->per-entry sites are
-# not: they already move host<->device (or stay device-side), so the incident is
-# a lost batching win, not an added bounce.
-_HOST_BOUNCE_SITES = (0, 1, 2)
+# Which sites are genuine host round-trips. The rest are not: they already move
+# host<->device (or stay device-side), so the incident is a lost batching or async
+# win (a copy demotion), not an added bounce.
+_HOST_BOUNCE_SITES = (0, 1, 2, 8, 9)
+_HOST_BOUNCE_NAMES = frozenset(_BOUNCE_SITES[i][0] for i in _HOST_BOUNCE_SITES)
+
+
+def _site_kind(name: str) -> str:
+    return "host_bounce" if name in _HOST_BOUNCE_NAMES else "copy_demotion"
+
 
 # Must match the reason order in rebel-compiler vmemory_manager.cc.
 _RUNTIME_REASONS: tuple[tuple[str, str], ...] = (
@@ -133,6 +151,49 @@ _REMEDY: dict[str, str] = {
         "batched h2v/v2h rejected to per-entry; check for overlapping destination ranges in one batch "
         "(the runtime requires them disjoint and does not validate it)"
     ),
+    "nb_copy_sync_non_direct": (
+        "non_blocking copy_ ran blocking because it is not a direct copy (shape, dtype or contiguity differ); "
+        "copy between contiguous tensors of the same shape and dtype to keep it async"
+    ),
+    "nb_copy_sync_pageable_host": (
+        "non_blocking copy_ ran blocking because the host tensor is pageable; pin it (pin_memory()) to keep it async"
+    ),
+    "nb_copy_sync_cross_device": (
+        "non_blocking copy_ between two devices ran blocking (cross-device v2v goes through host); "
+        "keep producer and consumer on one device"
+    ),
+    "copy_d2h_staging": (
+        "device->host copy of a non-contiguous view pulled the source's whole stride span to host first; "
+        "copy a contiguous source, or a view the strided v2h plan takes"
+    ),
+    "v2v_cross_device": (
+        "device->device copy between two devices went via host; keep producer and consumer on one device"
+    ),
+    "v2v_batch_mixed_device": (
+        "a batched v2v spanned several devices and ran per-entry; batch the copies of each device separately"
+    ),
+    "foreach_copy_list_overlap": (
+        "_foreach_copy_ pairs' byte ranges interleave (a src range meets another pair's dst range, e.g. "
+        "same-axis slices of one strided buffer), so the whole list ran as ordered copy_ calls; copy from and "
+        "into separate buffers, or split the call so no src range meets another pair's dst range"
+    ),
+    "foreach_copy_pair_convert": (
+        "_foreach_copy_ pair with a dtype or shape mismatch ran as its own copy_; match dtype and shape"
+    ),
+    "foreach_copy_pair_self_overlap": (
+        "_foreach_copy_ pair whose dst may write one address twice ran as its own copy_; use a dst without "
+        "self-overlapping strides"
+    ),
+    "foreach_copy_pair_cross_device": (
+        "_foreach_copy_ pair across two devices ran as its own copy_; keep both sides on one device"
+    ),
+    "foreach_copy_pair_noncontig_host": (
+        "_foreach_copy_ host<->device pair with a non-contiguous side ran as its own copy_; host batching is "
+        "contiguous-only"
+    ),
+    "index_copy_dup_runs": (
+        "index_copy_ with a duplicate index submitted one v2v per run instead of one batch; dedupe the index"
+    ),
     "cpu_fallback": (
         "op ran on CPU; prefer graph mode (torch.compile backend='rbln'), add a native rbln kernel, or fix "
         "an unsupported dtype -- host-only ops (argmax/sampling) are expected"
@@ -153,6 +214,18 @@ _FIX_SHORT: dict[str, str] = {
     "strided_copy_error": "lower outer_count / fatter inner",
     "v2v_batch_to_per_entry": "check kMaxV2VMultiCopies / batch geom",
     "host_batch_to_per_entry": "check for overlapping dst ranges",
+    "nb_copy_sync_non_direct": "contiguous, same shape/dtype",
+    "nb_copy_sync_pageable_host": "pin the host tensor",
+    "nb_copy_sync_cross_device": "keep both on one device",
+    "copy_d2h_staging": "contiguous src before .cpu()",
+    "v2v_cross_device": "keep both on one device",
+    "v2v_batch_mixed_device": "batch per device",
+    "foreach_copy_list_overlap": "keep src and dst ranges apart",
+    "foreach_copy_pair_convert": "match dtype and shape",
+    "foreach_copy_pair_self_overlap": "non-overlapping dst",
+    "foreach_copy_pair_cross_device": "keep both on one device",
+    "foreach_copy_pair_noncontig_host": "contiguous host pairs",
+    "index_copy_dup_runs": "dedupe the index",
     "cpu_fallback": "graph mode, or a supported dtype",
     "recompile": "stabilize shapes, or graph mode",
     "v2v_slow": "establish device residency first",
@@ -164,14 +237,15 @@ _RT_UNAVAIL = "  note: runtime signals not exposed by the loaded librbln (instal
 def _collect_notes(d: dict[str, Any]) -> list[dict[str, str]]:
     """Map the signals that actually fired in this region to their one-line note.
 
-    Returned in priority order (host bounce -> runtime cause -> dispatch) so the
+    Returned in priority order (host bounce / copy demotion -> runtime cause ->
+    dispatch) so the
     most impactful change is listed first. Pure lookup over the already-computed
     dump, so it costs nothing at runtime.
     """
     fixes: list[dict[str, str]] = []
     for name, vv in d["hidden_host_bounce"]["by_site"].items():
         if vv["count"] and name in _REMEDY:
-            fixes.append({"signal": f"host_bounce/{name}", "fix": _REMEDY[name]})
+            fixes.append({"signal": f"{_site_kind(name)}/{name}", "fix": _REMEDY[name]})
     rr = d["runtime_residency"]
     if rr.get("available"):
         rfix = dict(_RUNTIME_REASONS)
@@ -487,14 +561,19 @@ def _fyi(note: str) -> str:
     return f"fyi: {note}" if note else ""
 
 
+# Display-only trim (the 'host_bounce/' prefix already carries "copy"/"bounce", and
+# these are the widest table cell); dump/data keys are unchanged.
+_SITE_LABELS = {
+    "copy_d2d_host_bounce": "d2d_copy",
+    "copy_h2d_staging": "h2d_staging",
+    "copy_h2d_noncontig_dst": "h2d_noncontig_dst",
+    "copy_d2h_staging": "d2h_staging",
+}
+_LABEL_SITES = {v: k for k, v in _SITE_LABELS.items()}
+
+
 def _site_label(name: str) -> str:
-    # Display-only trim (the 'host_bounce/' prefix already carries "copy"/"bounce", and
-    # these are the widest table cell); dump/data keys are unchanged.
-    return {
-        "copy_d2d_host_bounce": "d2d_copy",
-        "copy_h2d_staging": "h2d_staging",
-        "copy_h2d_noncontig_dst": "h2d_noncontig_dst",
-    }.get(name, name)
+    return _SITE_LABELS.get(name, name)
 
 
 def _thousands(n: int) -> str:
@@ -724,11 +803,18 @@ class RBLNExplain:
         if self._bounces is None or self._dispatch is None:
             msg = "region is still open -- exit the with-block or call stop() before dump()/report()"
             raise RuntimeError(msg)
+        if len(self._bounces) != len(_BOUNCE_SITES):
+            msg = (
+                f"_C reports {len(self._bounces)} bounce sites but profiler.py names {len(_BOUNCE_SITES)}; "
+                "the torch_rbln extension and profiler.py are out of sync"
+            )
+            raise RuntimeError(msg)
         per_site = {
             n: {"count": c, "bytes": by} for (n, _d), (c, by) in zip(_BOUNCE_SITES, self._bounces, strict=False)
         }
         hb_count = sum(self._bounces[i][0] for i in _HOST_BOUNCE_SITES)
         hb_bytes = sum(self._bounces[i][1] for i in _HOST_BOUNCE_SITES)
+        demoted = [b for i, b in enumerate(self._bounces) if i not in _HOST_BOUNCE_SITES]
         # tuple is (n_total, n_fallback, n_warm_hit, n_miss, ns_warm_hit, ns_miss).
         d = self._dispatch
         n_total, n_fallback, n_warm_hit, n_miss = d[0], d[1], d[2], d[3]
@@ -742,6 +828,7 @@ class RBLNExplain:
 
         out: dict[str, Any] = {
             "hidden_host_bounce": {"by_site": per_site, "total_count": hb_count, "total_bytes": hb_bytes},
+            "copy_demotion": {"total_count": sum(c for c, _ in demoted), "total_bytes": sum(by for _, by in demoted)},
             "dispatch": {
                 "total": n_total,
                 "cpu_fallback": n_fallback,
@@ -886,6 +973,11 @@ class RBLNExplain:
         reasons: list[str] = []
         if hb["total_count"] > 0:
             reasons.append(f"hidden host bounce (torch-side): {hb['total_count']}x, {_fmt_bytes(hb['total_bytes'])}")
+        demoted = (d.get("copy_demotion") or {}).get("total_count")
+        if demoted is None:
+            demoted = sum(v["count"] for n, v in hb["by_site"].items() if _site_kind(n) == "copy_demotion")
+        if demoted > 0:
+            reasons.append(f"copy demotion (lost batching / async): {demoted}x")
         runtime_hidden = rr["total_count"] if rr["available"] else 0
         if runtime_hidden > 0:
             # Lead with the real d2h the manager performed to serve the fallback, as a
@@ -908,11 +1000,12 @@ class RBLNExplain:
         # + reasons.
         clean = not reasons
         if clean:
-            reasons.append("no hidden host bounce, no CPU fallback, no recompile")
+            reasons.append("no hidden host bounce, no copy demotion, no CPU fallback, no recompile")
         return {
             "clean": clean,
             "hidden_host_bounces": hb["total_count"],
             "hidden_host_bounce_bytes": hb["total_bytes"],
+            "copy_demotions": demoted,
             "runtime_hidden_d2h": runtime_hidden if rr["available"] else None,
             "runtime_hidden_by_reason": rr.get("by_reason") if rr["available"] else None,
             "cpu_fallbacks": disp["cpu_fallback"],
@@ -933,11 +1026,12 @@ class RBLNExplain:
         if v["clean"]:
             mark = "[clean]"
         else:
-            # N = how many KINDS fired (bounce/runtime-d2h/fallback/recompile); a count,
-            # not a severity grade (cost lives in the table + the >> line).
+            # N = how many KINDS fired (bounce/demotion/runtime-d2h/fallback/recompile);
+            # a count, not a severity grade (cost lives in the table + the >> line).
             nsig = sum(
                 (
                     v["hidden_host_bounces"] > 0,
+                    v.get("copy_demotions", 0) > 0,
                     bool(v["runtime_hidden_d2h"]),
                     v["cpu_fallbacks"] > 0,
                     v["recompiles"] > 0,
@@ -983,7 +1077,7 @@ class RBLNExplain:
 
         # -- clean path: say WHAT was checked, and that clean != fast ----------
         if v["clean"]:
-            checked = ["host_bounce"]
+            checked = ["host_bounce", "copy_demotion"]
             if rr.get("available"):  # only claim v2v_slow when the region could observe it
                 checked.append("v2v_slow")
             checked += ["cpu_fallback", "recompile"]
@@ -998,7 +1092,9 @@ class RBLNExplain:
         #    >0 & several -> defer to the >> line (no false per-row blame).
         phys = rr.get("real_host_sync_d2h") if rr.get("available") else None
         witness = phys["count"] if phys else 0
-        bounce_sites = [(n, vv) for n, vv in d["hidden_host_bounce"]["by_site"].items() if vv["count"]]
+        fired_sites = [(n, vv) for n, vv in d["hidden_host_bounce"]["by_site"].items() if vv["count"]]
+        bounce_sites = [(n, vv) for n, vv in fired_sites if _site_kind(n) == "host_bounce"]
+        demotion_sites = [(n, vv) for n, vv in fired_sites if _site_kind(n) == "copy_demotion"]
         v2v_fired = bool(rr.get("available") and rr.get("total_count"))
         n_byte_rows = len(bounce_sites) + (1 if v2v_fired else 0)
 
@@ -1009,13 +1105,26 @@ class RBLNExplain:
                 return "real d2h DMA (costly)"
             return "see physical d2h below"
 
-        # -- the signal table: fixed category order (host_bounce -> runtime ->
-        #    dispatch); cost verdict leads the Note on every byte-carrying row --
+        # -- the signal table: fixed category order (host_bounce -> copy_demotion ->
+        #    runtime -> dispatch); cost verdict leads the Note on every bounce/runtime
+        #    row --
         rows: list[list[str]] = []
         for name, vv in bounce_sites:
             short = _FIX_SHORT.get(name, "")
             note = f"{_verdict()} | {_fix(short)}" if short else _verdict()
             rows.append([f"host_bounce/{_site_label(name)}", _thousands(vv["count"]), _fmt_bytes(vv["bytes"]), note])
+        for name, vv in demotion_sites:
+            # No cost verdict: the transfer itself was asked for; what a demotion loses
+            # is the batch or the async overlap.
+            bytes_cell = _fmt_bytes(vv["bytes"]) if vv["bytes"] else "--"
+            rows.append(
+                [
+                    f"copy_demotion/{_site_label(name)}",
+                    _thousands(vv["count"]),
+                    bytes_cell,
+                    _fix(_FIX_SHORT.get(name, "")),
+                ]
+            )
         if v2v_fired:
             # Bytes = host-path volume only (one semantic); physical DMA lives on the >>
             # line. Remedy is per reject-cause in the block, so the Note is just the
@@ -1037,9 +1146,9 @@ class RBLNExplain:
         tbo = d.get("trace_by_op") or {}  # op/site -> call-site, only with with_stack=True
 
         # -- detail blocks: grouped under their parent signal, in table order --
-        for name, _vv in bounce_sites:  # (1) host_bounce: the bounce call-site (stack only)
+        for name, _vv in bounce_sites + demotion_sites:  # (1) host_bounce / copy_demotion call-site (stack only)
             if name in tbo:
-                lines.append(f"  host_bounce/{_site_label(name)}:")
+                lines.append(f"  {_site_kind(name)}/{_site_label(name)}:")
                 lines.append(f"    at {_short_path(tbo[name])}")
                 lines.append("")
         if v2v_fired:  # (2) v2v_slow: the src-state axis + the reject (who-can-act) axis
@@ -1119,6 +1228,7 @@ class RBLNExplain:
         if signal is None:
             return "\n".join(f"{f['signal']}: {f['fix']}" for f in fixes) or "no hidden overhead"
         key = signal.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+        key = _LABEL_SITES.get(key, key)
         if key in _REMEDY:
             return _REMEDY[key]
         rfix = dict(_RUNTIME_REASONS)
@@ -1166,6 +1276,13 @@ class RBLNDiff:
     def _rows(self) -> list[tuple[str, int, int]]:
         da, db = self._a, self._b
         rows = [("host_bounce", da["hidden_host_bounce"]["total_count"], db["hidden_host_bounce"]["total_count"])]
+        rows.append(
+            (
+                "copy_demotion",
+                (da.get("copy_demotion") or {}).get("total_count", 0),
+                (db.get("copy_demotion") or {}).get("total_count", 0),
+            )
+        )
         ra, rb = da["runtime_residency"], db["runtime_residency"]
         if ra.get("available") and rb.get("available"):
             rows.append(("runtime/v2v_slow", ra["total_count"], rb["total_count"]))
@@ -1195,6 +1312,8 @@ class RBLNDiff:
         """
         if name == "host_bounce":
             return dump["hidden_host_bounce"]["total_bytes"]
+        if name == "copy_demotion":
+            return (dump.get("copy_demotion") or {}).get("total_bytes", 0)
         rr = dump.get("runtime_residency") or {}
         if not rr.get("available"):
             return None

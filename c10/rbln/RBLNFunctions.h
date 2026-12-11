@@ -488,7 +488,8 @@ C10_RBLN_API void memcpy_v2h_async(
  *
  * Same-device copies use the async runtime entrypoint. Cross-device copies
  * fall back to synchronous memcpy_v2v (host-bounce), matching the sync
- * version's case split.
+ * version's case split, or raise when `non_blocking_copy` is in
+ * TORCH_RBLN_DISABLE_FALLBACK.
  *
  * @param rbln_dst_data A pointer to the destination device memory.
  * @param rbln_src_data A pointer to the source device memory.

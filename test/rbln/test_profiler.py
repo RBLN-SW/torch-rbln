@@ -87,6 +87,95 @@ class TestProfilerCopyBounce(TestCase):
         self.assertFalse(p.verdict()["clean"])  # a host bounce fired -> not clean
 
 
+def _fired(p):
+    return {k: v["count"] for k, v in p.dump()["hidden_host_bounce"]["by_site"].items() if v["count"]}
+
+
+@pytest.mark.npu(count=1)
+class TestProfilerCopyFallbackSites(TestCase):
+    """Copy paths that leave the direct runtime memcpy, each under its own site."""
+
+    def test_d2d_bounce_bytes_cover_stride_span(self):
+        q = torch.tensor([3, 4, 5, 6, 7], dtype=torch.int64).to(DEV)
+        with torch.rbln.explain() as p:
+            r = q[::2].to(torch.int32)
+        site = p.dump()["hidden_host_bounce"]["by_site"]["copy_d2d_host_bounce"]
+        self.assertEqual((site["count"], site["bytes"]), (1, 5 * 8))  # 3 elements span all 5
+        self.assertEqual(r.cpu().tolist(), [3, 5, 7])
+
+    def test_d2h_staging_counted(self):
+        a = torch.randn(256, 512).to(DEV) + 0
+        with torch.rbln.explain() as p:
+            c = a[:, :256].cpu()
+        self.assertEqual(_fired(p), {"copy_d2h_staging": 1})
+        site = p.dump()["hidden_host_bounce"]["by_site"]["copy_d2h_staging"]
+        self.assertEqual(site["bytes"], (255 * 512 + 256) * 4)
+        self.assertEqual(p.dump()["hidden_host_bounce"]["total_count"], 1)
+        self.assertIn("host_bounce/d2h_staging", p.report())
+        self.assertEqual(c, a.cpu()[:, :256])
+
+    def test_foreach_copy_list_overlap_counted(self):
+        k = torch.randn(2, 64, 8, 16, 64).to(torch.bfloat16).to(DEV) + 0
+        expected = k.cpu()
+        expected[:, 10], expected[:, 11] = expected[:, 1].clone(), expected[:, 2].clone()
+        with torch.rbln.explain() as p:
+            torch._foreach_copy_([k[:, 10], k[:, 11]], [k[:, 1], k[:, 2]])
+        self.assertEqual(_fired(p), {"foreach_copy_list_overlap": 1})
+        self.assertEqual(p.dump()["copy_demotion"]["total_count"], 1)
+        self.assertIn("copy_demotion/foreach_copy_list_overlap", p.report())
+        self.assertEqual(k.cpu(), expected)
+
+    def test_foreach_copy_per_pair_reasons_counted(self):
+        d, s = torch.zeros(8).to(DEV) + 0, torch.randn(8).to(DEV) + 0
+        a = torch.randn(64, 64).to(DEV) + 0
+        cases = {
+            "foreach_copy_pair_convert": ([torch.zeros(8, dtype=torch.float16).to(DEV)], [s]),
+            "foreach_copy_pair_self_overlap": (
+                [torch.zeros(32).to(DEV).as_strided((4, 4), (2, 1))],
+                [s.view(2, 4).repeat(2, 1)],
+            ),
+            "foreach_copy_pair_noncontig_host": ([torch.empty(64, 32)], [a[:, :32]]),
+        }
+        for site, (dsts, srcs) in cases.items():
+            with self.subTest(site=site):
+                with torch.rbln.explain() as p:
+                    torch._foreach_copy_([d, *dsts], [s, *srcs])
+                fired = _fired(p)
+                self.assertEqual(fired.get(site), 1)
+                self.assertFalse(any(k.startswith("foreach_copy_") and k != site for k in fired), fired)
+
+    def test_d2h_dtype_convert_of_contiguous_src_not_counted(self):
+        x = torch.randn(64, 64).to(torch.bfloat16).to(DEV) + 0
+        with torch.rbln.explain() as p:
+            y = x.to("cpu", torch.float32)
+        self.assertEqual(_fired(p), {})
+        self.assertEqual(y, x.cpu().float())
+
+    def test_help_resolves_display_labels(self):
+        with torch.rbln.explain() as p:
+            pass
+        self.assertEqual(p.help("host_bounce/d2h_staging"), _prof._REMEDY["copy_d2h_staging"])
+        self.assertEqual(p.help("host_bounce/d2d_copy"), _prof._REMEDY["copy_d2d_host_bounce"])
+
+    def test_foreach_copy_disjoint_batch_not_counted(self):
+        base = torch.zeros(32).to(DEV) + 0
+        s = torch.randn(8).to(DEV) + 0
+        with torch.rbln.explain() as p:
+            torch._foreach_copy_([base[:8], base[8:16]], [s, s])
+        self.assertEqual(_fired(p), {})
+
+    def test_index_copy_duplicate_index_counted(self):
+        x = torch.zeros(8, 16).to(DEV) + 0
+        src = torch.randn(4, 16).to(DEV) + 0
+        with torch.rbln.explain() as p:
+            x.index_copy(0, torch.tensor([1, 3, 5, 7]).to(DEV), src)
+        self.assertEqual(_fired(p), {})
+        with torch.rbln.explain() as p:
+            y = x.index_copy(0, torch.tensor([1, 1, 3, 5]).to(DEV), src)
+        self.assertEqual(_fired(p), {"index_copy_dup_runs": 1})
+        self.assertEqual(y.cpu()[[3, 5]], src.cpu()[[2, 3]])
+
+
 @pytest.mark.npu(count=1)
 class TestProfilerDispatchSignals(TestCase):
     """A (recompile) and B (cpu_fallback) read from the existing dispatch counters."""
@@ -635,6 +724,38 @@ class TestProfilerReportFormat(TestCase):
         self.assertLess(rep.index("host_bounce/d2d_copy"), rep.index("runtime/v2v_slow"))
         self.assertLess(rep.index("runtime/v2v_slow"), rep.index("dispatch/cpu_fallback"))
 
+    def test_copy_demotion_row(self):
+        # A demotion flips the marker and gets its own row, without the physical-d2h
+        # verdict or the >> witness line: it lost a batch or async overlap, it added no
+        # crossing.
+        dump = {
+            "wall_ns": 1_000_000,
+            "hidden_host_bounce": {
+                "by_site": {"nb_copy_sync_pageable_host": {"count": 3, "bytes": 48 * 1024}},
+                "total_count": 0,
+                "total_bytes": 0,
+            },
+            "copy_demotion": {"total_count": 3, "total_bytes": 48 * 1024},
+            "runtime_residency": {"available": False},
+            "dispatch": {"cpu_fallback": 0, "recompile_miss": 0},
+            "trace_by_op": {},
+            "notes": [],
+        }
+        o = types.SimpleNamespace()
+        o.dump = lambda: dump
+        o.verdict = types.MethodType(_prof.RBLNExplain.verdict, o)
+        v = o.verdict()
+        self.assertFalse(v["clean"])
+        self.assertEqual(v["copy_demotions"], 3)
+        rep = _prof.RBLNExplain.report(o)
+        self.assertIn("[overhead: 1 signal]", rep)
+        self.assertIn("copy_demotion/nb_copy_sync_pageable_host", rep)
+        self.assertIn("try: pin the host tensor", rep)
+        self.assertNotIn(">> physical d2h", rep)
+        self.assertNotIn("host_bounce/", rep)
+        del dump["copy_demotion"]  # a dump saved before the key existed
+        self.assertEqual(o.verdict()["copy_demotions"], 3)
+
 
 class TestProfilerRegionSafety(TestCase):
     """Regions own process-global instrumentation, so they must not overlap. A guard
@@ -708,6 +829,15 @@ class TestProfilerRuntimeContract(TestCase):
         p._trace_by_op, p._rt_timing, p._wall_ns = {}, None, 1
         drifted = len(_RUNTIME_REASONS) + 1  # runtime enum grew past what this build names
         p._rt = {"hidden_count": [0] * drifted, "hidden_bytes": [0] * drifted}
+        with self.assertRaisesRegex(RuntimeError, "out of sync"):
+            p.dump()
+
+    def test_dump_fails_fast_on_bounce_site_drift(self):
+        p = torch.rbln.explain()
+        p._bounces = [(0, 0)] * (len(_BOUNCE_SITES) + 1)
+        p._dispatch = (0, 0, 0, 0, 0, 0, 0)
+        p._fallback_by_op, p._recompile_by_op, p._fallback_reasons_by_op = {}, {}, {}
+        p._trace_by_op, p._rt_timing, p._wall_ns, p._rt = {}, None, 1, None
         with self.assertRaisesRegex(RuntimeError, "out of sync"):
             p.dump()
 

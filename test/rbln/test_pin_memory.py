@@ -9,6 +9,9 @@ Covers the standard `pin_memory` UX while RBLN is the active accelerator:
 4. `non_blocking=True` copies from/to pinned host tensors
 """
 
+import os
+from unittest import mock
+
 import pytest
 import torch
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
@@ -121,6 +124,92 @@ class TestPinMemoryCopy(TestCase):
 
 
 instantiate_device_type_tests(TestPinMemoryCopy, globals(), only_for="privateuse1")
+
+
+_STRICT_NB = {"TORCH_RBLN_DISABLE_FALLBACK": "compile_error,non_blocking_copy"}
+
+
+def _demotions(p):
+    by_site = p.dump()["hidden_host_bounce"]["by_site"]
+    return {k: v["count"] for k, v in by_site.items() if k.startswith("nb_copy_sync_") and v["count"]}
+
+
+@pytest.mark.npu(count=1)
+class TestNonBlockingDemotion(TestCase):
+    """A non_blocking copy that runs blocking is counted, or raises when disabled."""
+
+    def test_pinned_direct_neither_counts_nor_raises(self, device):
+        dev = torch.randn(64, 64).to(device)
+        dst = torch.empty(64, 64, pin_memory=True)
+        with mock.patch.dict(os.environ, _STRICT_NB), torch.rbln.explain() as p:
+            dst.copy_(dev, non_blocking=True)
+            torch.rbln.synchronize()
+            back = dst.to(device, non_blocking=True)
+            torch.rbln.synchronize()
+        self.assertEqual(_demotions(p), {})
+        self.assertEqual(back.cpu(), dev.cpu())
+
+    def test_pageable_counted(self, device):
+        src = torch.randn(64, 64)
+        with torch.rbln.explain() as p:
+            dev = src.to(device, non_blocking=True)
+            host = torch.empty(64, 64).copy_(dev, non_blocking=True)
+        self.assertEqual(_demotions(p), {"nb_copy_sync_pageable_host": 2})
+        self.assertEqual(
+            p.dump()["hidden_host_bounce"]["by_site"]["nb_copy_sync_pageable_host"]["bytes"], 2 * 64 * 64 * 4
+        )
+        self.assertEqual(host, src)
+        self.assertFalse(p.verdict()["clean"])
+        self.assertIn("copy_demotion/nb_copy_sync_pageable_host", p.report())
+
+    def test_foreach_copy_pageable_counted_and_raises(self, device):
+        dev = torch.randn(64).to(device)
+        host = torch.empty(64)
+        with torch.rbln.explain() as p:
+            torch._foreach_copy_([host], [dev], non_blocking=True)
+        self.assertEqual(_demotions(p), {"nb_copy_sync_pageable_host": 1})
+        self.assertEqual(host, dev.cpu())
+        with (
+            mock.patch.dict(os.environ, _STRICT_NB),
+            self.assertRaisesRegex(RuntimeError, "host tensor is not pinned"),
+        ):
+            torch._foreach_copy_([torch.empty(64)], [dev], non_blocking=True)
+
+    def test_non_direct_counted(self, device):
+        src = torch.randn(64, 64)
+        dev = src.to(device)
+        with torch.rbln.explain() as p:
+            host = dev.t().to("cpu", non_blocking=True)
+        self.assertEqual(_demotions(p), {"nb_copy_sync_non_direct": 1})
+        self.assertEqual(host, src.t())
+
+    def test_pageable_raises_when_disabled(self, device):
+        dev = torch.randn(64, 64).to(device)
+        with mock.patch.dict(os.environ, _STRICT_NB):
+            with self.assertRaisesRegex(RuntimeError, "host tensor is not pinned.*non_blocking_copy"):
+                torch.empty(64, 64).copy_(dev, non_blocking=True)
+            with self.assertRaisesRegex(RuntimeError, "host tensor is not pinned"):
+                torch.randn(64, 64).to(device, non_blocking=True)
+
+    def test_non_direct_raises_when_disabled(self, device):
+        dev = torch.randn(64, 64).to(device)
+        with (
+            mock.patch.dict(os.environ, _STRICT_NB),
+            self.assertRaisesRegex(RuntimeError, "not a direct copy.*non_blocking_copy"),
+        ):
+            dev.t().to("cpu", non_blocking=True)
+
+    def test_all_disables_non_blocking_copy(self, device):
+        dev = torch.randn(64, 64).to(device)
+        with (
+            mock.patch.dict(os.environ, {"TORCH_RBLN_DISABLE_FALLBACK": "all"}),
+            self.assertRaisesRegex(RuntimeError, "host tensor is not pinned"),
+        ):
+            torch.empty(64, 64).copy_(dev, non_blocking=True)
+
+
+instantiate_device_type_tests(TestNonBlockingDemotion, globals(), only_for="privateuse1")
+
 
 if __name__ == "__main__":
     run_tests()

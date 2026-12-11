@@ -1,7 +1,9 @@
 #include <ATen/ATen.h>
 #include <c10/rbln/DeviceMappingManager.h>
+#include <c10/rbln/RBLNFallbackConfig.h>
 #include <c10/rbln/RBLNFunctions.h>
 #include <c10/rbln/RBLNLogging.h>
+#include <c10/rbln/RBLNProfiler.h>
 #include <c10/util/CallOnce.h>
 #include <rebel/runtime/memory_stats.h>
 
@@ -1041,6 +1043,7 @@ void memcpy_v2v(void* rbln_dst_data, const void* rbln_src_data, size_t nbytes) {
         "rbln_memcpy_v2v failed");
   } else {
     RBLN_LOG_DEBUG("Performing cross-device copy");
+    prof::record_bounce(prof::BounceSite::kV2VCrossDevice, nbytes);
 
     std::vector<uint8_t> host_buffer(nbytes);
     const auto host_buffer_data = host_buffer.data();
@@ -1158,6 +1161,10 @@ void memcpy_v2v_async(
     // a host bounce, which we cannot do async without owning a buffer past
     // return.
     RBLN_LOG_DEBUG("Cross-device v2v, falling back to sync memcpy_v2v");
+    demote_non_blocking_copy(
+        prof::BounceSite::kNonBlockingCrossDevice,
+        "src and dst are on different devices",
+        nbytes);
     memcpy_v2v(rbln_dst_data, rbln_src_data, nbytes);
     return;
   }

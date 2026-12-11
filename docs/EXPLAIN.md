@@ -124,11 +124,12 @@ dispatch/cpu_fallback  2,000       --  try: graph mode, or a supported dtype
    the region is host-bound; a region that includes the device forward shows a
    tiny `%` because device compute dominates the wall (not because dispatch is
    cheap). See §6.
-4. **The signal table**. Fixed category order (`host_bounce` → `runtime` →
-   `dispatch`); NOT sorted by cost (bytes ≠ cost, and a stable order is what
-   makes A/B comparison of two reports work). Each fired signal: `Count` (how
-   many times), `Bytes` (host-path volume, if applicable — one semantic; the
-   physical-DMA magnitude lives on the `>>` line), `Note`.
+4. **The signal table**. Fixed category order (`host_bounce` →
+   `copy_demotion` → `runtime` → `dispatch`); NOT sorted by cost (bytes ≠
+   cost, and a stable order is what makes A/B comparison of two reports
+   work). Each fired signal: `Count` (how many times), `Bytes` (host-path
+   volume, if applicable — one semantic; the physical-DMA magnitude lives on
+   the `>>` line), `Note`.
 5. **The Note leads with the cost verdict** on every byte-carrying row:
    `no DMA (low cost)` (the `>>` line reads 0), `real d2h DMA (costly)` (the
    `>>` line is > 0 and this is the only byte row), or `see physical d2h below`
@@ -175,11 +176,13 @@ most of reading it.
 large region wall: `[clean]` means "no hidden host overhead" — `explain` says
 nothing about device-compute time.)
 
+<!-- rumdl-disable MD013 -->
 ```text
 [clean]  RBLN EXPLAIN   (region wall 5.620s | device mem 2.46 GB peak, reserved)
-  checked: host_bounce, v2v_slow, cpu_fallback, recompile -- none fired
+  checked: host_bounce, copy_demotion, v2v_slow, cpu_fallback, recompile -- none fired
   note: clean = no hidden host overhead, not "fast"
 ```
+<!-- rumdl-enable MD013 -->
 
 > The `checked:` list is honest: when the loaded `librbln` does not expose the
 > runtime counters, `v2v_slow` drops off the list (the region genuinely could
@@ -337,7 +340,17 @@ meaning, the intent (why you should care), and the lever.
 | `host_bounce/d2d_copy` (dump key `copy_d2d_host_bounce`) | `torch` | a non-contiguous device→device `copy_` round-tripped the host                                                                                                                                 | a host round-trip you didn't ask for; the data left the device                     | make the copy contiguous, or route through the on-device v2v engine |
 | `host_bounce/copy_h2d_staging`                           | `torch` | a CPU source was staged to host before the h2v push                                                                                                                                           | keep the source on-device, or stage once and reuse                                 | keep src on-device / stage once                                     |
 | `host_bounce/copy_h2d_noncontig_dst`                     | `torch` | host→device write into a non-contiguous device dst                                                                                                                                            | write into a contiguous buffer first, then h2d                                     | contiguous staging, then h2d                                        |
-| `host_bounce/v2v_batch_to_per_entry`                     | `torch` | a batched v2v was rejected to per-entry copies                                                                                                                                                | batch geometry exceeded the per-dst limit                                          | check `kMaxV2VMultiCopies` / batch geometry                         |
+| `host_bounce/d2h_staging` (dump key `copy_d2h_staging`)  | `torch` | a device→host `copy_` of a non-contiguous view the strided v2h plan declined pulled the source's whole stride span to host, then copied on CPU                                                | more bytes cross than the view holds                                               | copy a contiguous source                                            |
+| `host_bounce/v2v_cross_device`                           | `torch` | a device→device copy between two devices went v2h + h2v through a host buffer                                                                                                                 | a host round-trip; there is no direct device-to-device path                        | keep producer and consumer on one device                            |
+| `copy_demotion/v2v_batch_to_per_entry`                   | `torch` | a batched v2v was rejected to per-entry copies                                                                                                                                                | batch geometry exceeded the per-dst limit                                          | check `kMaxV2VMultiCopies` / batch geometry                         |
+| `copy_demotion/host_batch_to_per_entry`                  | `torch` | a batched h2v/v2h was rejected to per-entry copies                                                                                                                                            | overlapping destination ranges in one batch                                        | check for overlapping dst ranges                                    |
+| `copy_demotion/nb_copy_sync_non_direct`                  | `torch` | a `non_blocking` `copy_` ran blocking: shape, dtype or contiguity differ                                                                                                                      | the async overlap you asked for did not happen                                     | contiguous src/dst of the same shape and dtype                      |
+| `copy_demotion/nb_copy_sync_pageable_host`               | `torch` | a `non_blocking` `copy_` ran blocking: the host side is pageable                                                                                                                              | the async overlap you asked for did not happen                                     | `pin_memory()` the host tensor                                      |
+| `copy_demotion/nb_copy_sync_cross_device`                | `torch` | a `non_blocking` `copy_` between two devices ran blocking (cross-device goes through host)                                                                                                    | the async overlap you asked for did not happen                                     | keep producer and consumer on one device                            |
+| `copy_demotion/v2v_batch_mixed_device`                   | `torch` | a v2v batch spanned several devices and ran per-entry                                                                                                                                         | one submit per entry instead of one per batch                                      | batch the copies of each device separately                          |
+| `copy_demotion/foreach_copy_list_overlap`                | `torch` | `_foreach_copy_` pairs' byte ranges interleave (e.g. same-axis slices of one strided buffer), so the whole list ran as ordered `copy_` calls                                                  | one `copy_` per pair instead of one batch per direction                            | keep src and dst ranges apart                                       |
+| `copy_demotion/foreach_copy_pair_<reason>`               | `torch` | one `_foreach_copy_` pair ran as its own `copy_`: `convert` (dtype/shape differ), `self_overlap`, `cross_device`, `noncontig_host`                                                            | that pair left the batch                                                           | see `p.help(signal)` for the reason's fix                           |
+| `copy_demotion/index_copy_dup_runs`                      | `torch` | `index_copy_` with a duplicate index submitted one v2v per run                                                                                                                                | one submit per run instead of one batch                                            | dedupe the index                                                    |
 | `runtime/v2v_slow`                                       | `rebel` | a device v2v fell to the host slow path; ONE event row, with a `state:` / `reject:` block below (two views of the same event — don't add their counts) and the real transfer on the `>>` line | a device copy did not stay on device                                               | see the block + `>>` line below                                     |
 | ↳ `state: src_not_on_device`                             | `rebel` | the source was host-latest                                                                                                                                                                    | (state axis)                                                                       | keep the source on device                                           |
 | ↳ `state: src_device_only_real_d2h`                      | `rebel` | device-only source forced a real d2h                                                                                                                                                          | (state axis) a real device→host transfer happened                                  | —                                                                   |
@@ -349,6 +362,12 @@ meaning, the intent (why you should care), and the lever.
 
 And the auxiliary readouts (in `dump()`):
 
+- `hidden_host_bounce.by_site` — count + bytes per site, demotion sites
+  included. For `d2d_copy` and `d2h_staging` the bytes are the v2h that
+  crossed to host: the source's whole stride span, not just its elements.
+  `copy_demotion` holds the demotion totals. A `non_blocking` pair that
+  `_foreach_copy_` demotes counts twice there, once for the lost batch
+  (`foreach_copy_pair_*`) and once for the lost async (`nb_copy_sync_*`).
 - `cpu_fallback_by_op`, `recompile_by_op` — per-op counts of what fell back to
   the CPU (every op-level fallback path) and of what recompiled.
 - `cpu_fallback_reasons_by_op` — the fallback counts of each op split by reason:
@@ -391,6 +410,12 @@ What flips the marker to `[overhead: N signals]` (each counts as one of the N):
   `>0` = a real crossing). `v2v_slow` includes `src_synced_host_served` (host
   memcpy, no transfer), so an overhead marker driven **only** by that is usually
   low-cost (see §11).
+- a **`copy_demotion`** fired — a copy lost the batching or the async overlap
+  it would have had (a batch split to per-entry copies, a `non_blocking` copy
+  that ran blocking). These rows carry no cost verdict: the transfer itself
+  was asked for, what was lost is the batch or the async overlap. Set
+  `TORCH_RBLN_DISABLE_FALLBACK=non_blocking_copy` to make the `non_blocking`
+  ones raise instead.
 - a **`cpu_fallback`** or **`recompile`** fired (ran on CPU / recompiled).
 
 `[clean]` means none of the above fired (it does **not** mean fast — see §10).
@@ -418,7 +443,8 @@ acknowledge where it's runtime-internal); context helps you decide _how_.
 > **synchronous / async-fallback** transfers only. A deliberate pinned
 > `non_blocking=True` copy takes the async DMA path and is intentionally not
 > itemized (it never flips the marker); use `torch.profiler` / `nsys` to account
-> for that volume.
+> for that volume. A `non_blocking=True` copy that ran blocking instead is
+> counted under `copy_demotion/nb_copy_sync_*`.
 
 Two facts are worth dwelling on, because they decide your whole strategy:
 
