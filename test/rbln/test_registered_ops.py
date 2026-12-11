@@ -289,26 +289,6 @@ class TestRegisteredFallbackOps(TestCase):
     rbln_device = torch.device("rbln:0")
 
     @dtypes(*SUPPORTED_DTYPES)
-    @parametrize(
-        "shape,dim",
-        [
-            ((3, 4), [0, 1]),
-            ((10, 20), [1]),
-            ((2, 3, 4), [0, 2]),
-            ((5, 10, 15), [0, 1, 2]),
-            ((10,), None),  # sum all elements
-        ],
-    )
-    def test_sum(self, dtype, shape, dim):
-        """Test sum fallback op with various shapes"""
-        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
-        result = x.sum(dim=dim) if dim is not None else x.sum()
-        expected = x.cpu().sum(dim=dim) if dim is not None else x.cpu().sum()
-        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
-        self.assertEqual(result.device, self.rbln_device)
-        self.assertEqual(result.dtype, expected.dtype)
-
-    @dtypes(*SUPPORTED_DTYPES)
     @parametrize("shape", TEST_SHAPES_SUBSET)
     def test_clamp_tensor(self, dtype, shape):
         """Test clamp fallback op with various shapes"""
@@ -657,16 +637,63 @@ class TestRegisteredPythonOps(TestCase):
         self.assertEqual(result.dtype, expected.dtype)
 
     @dtypes(*SUPPORTED_DTYPES)
+    @parametrize(
+        "shape,dim",
+        [
+            ((3, 4), [0, 1]),
+            ((10, 20), [1]),
+            ((2, 3, 4), [0, 2]),
+            ((5, 10, 15), [0, 1, 2]),
+            ((10,), None),  # sum all elements
+        ],
+    )
+    def test_sum(self, dtype, shape, dim):
+        """Test sum op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        result = x.sum(dim=dim) if dim is not None else x.sum()
+        expected = x.cpu().sum(dim=dim) if dim is not None else x.cpu().sum()
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", [(3, 5), (8, 100), (2, 3, 40), (8, 128)])
+    def test_full_reduction_of_device_result(self, dtype, shape):
+        """A full reduction of a device op's output reads only the logical elements"""
+        x = torch.rand(shape, dtype=dtype) + 0.5
+        # bf16 device sums drift up to 1.6%. A padding leak here is 17% or more.
+        rtol = 3e-2 if dtype == torch.bfloat16 else RTOL
+        reductions = (
+            torch.sum,
+            torch.mean,
+            torch.max,
+            torch.min,
+            lambda t: t.sum(dim=(-2, -1)),
+            lambda t: t.sum(dim=0),
+            lambda t: t.mean(dim=0),
+        )
+        # Padding lanes hold f(0), outside the range of the logical values.
+        for src, op in ((x, lambda t: t + 1), (-x, lambda t: t - 1), (x, torch.sigmoid)):
+            for reduce in reductions:
+                result = reduce(op(src.to(self.rbln_device)))
+                expected = reduce(op(src))
+                self.assertEqual(result.cpu(), expected, atol=ATOL, rtol=rtol)
+
+    @dtypes(*SUPPORTED_DTYPES)
     def test_empty_reduction(self, dtype):
-        """Empty mean gives NaN, as on the CPU"""
+        """Empty sum gives 0 and empty mean gives NaN, as on the CPU"""
         x = torch.empty((0, 64), dtype=dtype, device=self.rbln_device)
-        for kwargs in ({}, {"dim": 0}, {"dim": [0], "keepdim": True}):
-            result = torch.mean(x, **kwargs)
-            expected = torch.mean(x.cpu(), **kwargs)
-            self.assertEqual(result.device, self.rbln_device)
-            self.assertEqual(result.cpu(), expected, equal_nan=True)
-        with self.assertRaises(IndexError):
-            torch.mean(x, dim=2)
+        for op in (torch.sum, torch.mean):
+            for kwargs in ({}, {"dim": 0}, {"dim": [0], "keepdim": True}):
+                result = op(x, **kwargs)
+                expected = op(x.cpu(), **kwargs)
+                self.assertEqual(result.device, self.rbln_device)
+                self.assertEqual(result.cpu(), expected, equal_nan=True)
+            with self.assertRaises(IndexError):
+                op(x, dim=2)
+        out = torch.full((64,), 7.0, dtype=dtype, device=self.rbln_device)
+        torch.sum(x, dim=0, out=out)
+        self.assertEqual(out.cpu(), torch.zeros(64, dtype=dtype))
 
     @dtypes(*SUPPORTED_DTYPES)
     @parametrize("n,m,p", [(10, 20, 30), (5, 10, 15), (1, 10, 1)])

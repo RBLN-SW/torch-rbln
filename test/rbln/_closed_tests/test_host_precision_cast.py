@@ -101,15 +101,17 @@ class TestHostPrecisionCast(TestCase):
         """torch.mean(x, dim=2, keepdim=True) with float16.
         When run on host (or with correct float16 path), result must match CPU float16.
         """
-        # 3D shape so dim=2 is valid; include values that stress precision
+        # 3D shape so dim=2 is valid; include values that stress precision.
+        # An unaligned mean runs on the device. A storage offset keeps it on the host.
         x = torch.tensor(
             [
+                [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
                 [[DIV_SENSITIVE_POSITIVE, 1.0], [2.0, 3.0], [4.0, 5.0]],
                 [[DIV_SENSITIVE_NEGATIVE, 6.0], [7.0, 8.0], [9.0, 10.0]],
             ],
             dtype=torch.float16,
             device=self.rbln_device,
-        )
+        )[1:]
         x_cpu = x.cpu()
 
         rbln_result = torch.mean(x, dim=2, keepdim=True)

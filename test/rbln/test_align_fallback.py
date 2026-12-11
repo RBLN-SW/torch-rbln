@@ -123,6 +123,9 @@ _EXEMPT_EXPRS = [
     ("softmax", "torch.softmax(a, -1)"),
     ("maximum", "torch.maximum(a, b)"),
     ("minimum", "torch.minimum(a, b)"),
+    ("sum", "torch.sum(a, -1)"),
+    ("sum_all", "torch.sum(a)"),
+    ("mean", "torch.mean(a)"),
 ]
 
 # These keep the alignment fallback.
@@ -136,7 +139,6 @@ _NON_EXEMPT_EXPRS = [
     ("ge", "torch.ge(a, b)"),
     ("max", "torch.max(a)"),
     ("min", "torch.min(a)"),
-    ("mean", "torch.mean(a)"),
 ]
 
 
