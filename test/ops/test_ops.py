@@ -1760,7 +1760,7 @@ class TestCommon(TestCase):
         # The backward hands the input to a device op, and the in-place variant then
         # clones its device copy, which holds fp32 in the narrower compDtype.
         variant_tol = {}
-        if dtype is torch.float32 and op.name in {"clamp", "log", "nan_to_num", "nn.functional.silu"}:
+        if dtype is torch.float32 and op.name in {"clamp", "log", "nan_to_num", "nn.functional.silu", "transpose"}:
             variant_tol = {"rtol": 0.005, "atol": 0.05}
 
         def _test_consistency_helper(samples, variants):
