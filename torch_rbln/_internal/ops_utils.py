@@ -76,6 +76,20 @@ def _estimate_mm_shape(shape1, shape2):
     return (shape1[0], shape2[1])
 
 
+def _empty_result_device(tensors):
+    """Return the device of an empty-input result.
+
+    Raises on the device mix upstream rejects. A CPU 0-dim tensor may join
+    tensors on another device, as in upstream.
+    """
+    devices = {t.device for t in tensors if not (t.device.type == "cpu" and t.dim() == 0)}
+    if len(devices) > 1:
+        first, second = sorted(map(str, devices))[:2]
+        msg = f"Expected all tensors to be on the same device, but found at least two devices, {first} and {second}!"
+        raise RuntimeError(msg)
+    return devices.pop() if devices else tensors[0].device
+
+
 def _needs_broadcast(tensor_args):
     if len(tensor_args) <= 1:
         return False
@@ -331,13 +345,13 @@ def to_cpu(x):
 def handle_empty_reduction(op, input: torch.Tensor, dim: int | Sequence[int] | None = None, *, keepdim: bool = False):
     # Run the op on an empty host tensor: it gives upstream's identity value
     # (0 for sum, NaN for mean), output shape and dim errors.
-    ret = op(torch.empty(input.shape, dtype=input.dtype), dim, keepdim=keepdim).to("rbln")
+    ret = op(torch.empty(input.shape, dtype=input.dtype), dim, keepdim=keepdim).to(input.device)
     return ret, ret.shape
 
 
 def handle_empty_mm(tensor_args):
     result_shape = _estimate_mm_shape(tensor_args[0].shape, tensor_args[1].shape)
-    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device="rbln")
+    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device=_empty_result_device(tensor_args))
     return ret, ret.shape
 
 
@@ -346,7 +360,7 @@ def handle_empty_where(args):
     # The result should have the same shape as the condition tensor
     # The dtype is usually taken from 'x', following PyTorch's behavior
     # No actual computation is needed since the condition is empty
-    ret = torch.empty_like(condition, dtype=args[1].dtype, device="rbln")
+    ret = torch.empty_like(condition, dtype=args[1].dtype, device=_empty_result_device(args[:3]))
     return ret, ret.shape
 
 
@@ -381,7 +395,7 @@ def handle_empty_binary(args):
         raise RuntimeError(msg)
     out_shape = torch.broadcast_shapes(*[t.shape for t in tensor_args])
     ref = tensor_args[0]
-    ret = torch.empty(out_shape, dtype=ref.dtype, device="rbln")
+    ret = torch.empty(out_shape, dtype=ref.dtype, device=_empty_result_device(tensor_args))
     return ret, ret.shape
 
 
@@ -451,7 +465,7 @@ def broadcast_args_general(tensor_args, args):
 
 def handle_empty_addmm(tensor_args, beta):
     result_shape = _estimate_mm_shape(tensor_args[1].shape, tensor_args[2].shape)
-    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device="rbln")
+    ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device=_empty_result_device(tensor_args))
     ret.add_(tensor_args[0], alpha=beta)
     return ret, ret.shape
 
@@ -492,13 +506,13 @@ def handle_empty_linear(tensor_args):
     out_features = weight_tensor.shape[0]
     output_shape = [*input_tensor.shape[:-1], out_features]
 
-    ret = torch.empty(output_shape, dtype=input_tensor.dtype, device="rbln")
+    ret = torch.empty(output_shape, dtype=input_tensor.dtype, device=_empty_result_device(tensor_args))
     return ret, ret.shape
 
 
 def handle_empty_tensor(tensor_args):
     for a in tensor_args:
-        ret = torch.empty(a.shape, dtype=a.dtype, device="rbln")
+        ret = torch.empty(a.shape, dtype=a.dtype, device=a.device)
         return ret, ret.shape
     msg = "Can't find reference tensor for out"
     raise RuntimeError(msg)
