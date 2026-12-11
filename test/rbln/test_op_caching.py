@@ -184,6 +184,7 @@ class TestOpCaching(TestCase):
         cpu_out = linear(cpu_tensor)
         return linear.to(self.rbln_device), cpu_out
 
+    @pytest.mark.torch_rbln_only
     @dtypes(*SUPPORTED_DTYPES)
     def test_linear_eager_reuses_graph_across_weights(self, dtype):
         """Eager linear takes the weight as a graph input, so a module with other
@@ -205,6 +206,7 @@ class TestOpCaching(TestCase):
         self.assertEqual(rbln_out, cpu_out, atol=ATOL, rtol=RTOL)
         self.assertEqual(other_rbln_out, other_cpu_out, atol=ATOL, rtol=RTOL)
 
+    @pytest.mark.torch_rbln_only
     @dtypes(*SUPPORTED_DTYPES)
     def test_linear_graph_mode_across_weights(self, dtype):
         """Graph mode gives each module its own result, with or without a new graph.
