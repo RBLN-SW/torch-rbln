@@ -90,10 +90,9 @@ class GeneralTemplates:
         @staticmethod
         def linear() -> str:
             """Generate default empty tensor handling."""
-            # linear(input, weight, bias=None): if input is empty, output is empty
-            # Unlike other ops, linear only needs input to be empty (not weight/bias)
-            # because output shape depends on input's batch dimensions
-            return """    if tensor_args and tensor_args[0].numel() == 0:   # for handling empty input tensor
+            # linear(input, weight, bias=None): an empty input or weight needs no
+            # matmul. The output is empty, or bias (zeros) when only in_features is 0.
+            return """    if tensor_args[0].numel() == 0 or tensor_args[1].numel() == 0:   # empty input or weight
         return handle_empty_linear(tensor_args)
 """
 

@@ -490,7 +490,7 @@ def addmm_broadcast_args(tensor_args):
 
 
 def handle_empty_linear(tensor_args):
-    """Handle linear operation when input tensor is empty (numel == 0).
+    """Handle linear operation when input or weight is empty (numel == 0).
 
     Linear operation: output = input @ weight.T + bias
 
@@ -499,24 +499,28 @@ def handle_empty_linear(tensor_args):
     - weight shape: [out_features, in_features]
     - output shape: [..., out_features]
 
-    When input is empty (e.g., [0, 3]), output is also empty (e.g., [0, 4])
-    regardless of weight/bias values.
+    When a batch dim of input is 0 (e.g., [0, 3]), output is also empty (e.g., [0, 4])
+    When only in_features is 0 (e.g., [2, 0]), output has elements (e.g., [2, 4]):
+    input @ weight.T is an empty sum, so output is bias, or zeros without a bias.
 
     Args:
         tensor_args: List of tensors [input, weight, bias (optional)]
 
     Returns:
-        tuple: (empty output tensor, output shape)
+        tuple: (output tensor, output shape)
     """
     input_tensor = tensor_args[0]
     weight_tensor = tensor_args[1]
+    bias_tensor = tensor_args[2] if len(tensor_args) > 2 else None
 
     # Output shape: input's batch dims + weight's out_features
     # input: [..., in_features], weight: [out_features, in_features]
     out_features = weight_tensor.shape[0]
     output_shape = [*input_tensor.shape[:-1], out_features]
 
-    ret = torch.empty(output_shape, dtype=input_tensor.dtype, device=_empty_result_device(tensor_args))
+    ret = torch.zeros(output_shape, dtype=input_tensor.dtype, device=_empty_result_device(tensor_args))
+    if bias_tensor is not None and ret.numel() != 0:
+        ret.copy_(bias_tensor)
     return ret, ret.shape
 
 

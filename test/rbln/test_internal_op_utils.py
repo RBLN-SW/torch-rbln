@@ -1109,6 +1109,32 @@ class TestEmptyInputOps(TestCase):
             with self.subTest(op=op.__name__), self.assertRaisesRegex(RuntimeError, "Expected reduction dim"):
                 op(x)
 
+    def test_linear_with_empty_operand(self):
+        cases = {
+            "in_features=0": ((3, 0), (64, 0)),
+            "out_features=0": ((3, 64), (0, 64)),
+            "batch=0": ((0, 64), (64, 64)),
+        }
+        for name, (x_shape, w_shape) in cases.items():
+            x = torch.randn(x_shape, dtype=torch.float16)
+            w = torch.randn(w_shape, dtype=torch.float16)
+            b = torch.randn(w_shape[0], dtype=torch.float16)
+            with self.subTest(case=name):
+                self._check(torch.nn.functional.linear, x, w, b)
+                self._check(torch.nn.functional.linear, x, w)
+
+    def test_linear_backward_with_empty_features(self):
+        cases = {"in_features=0": ((3, 0), (64, 0)), "out_features=0": ((3, 64), (0, 64))}
+        for name, (x_shape, w_shape) in cases.items():
+            with self.subTest(case=name):
+                cpu = [torch.randn(s, dtype=torch.float16, requires_grad=True) for s in (x_shape, w_shape)]
+                dev = [t.detach().to("rbln").requires_grad_() for t in cpu]
+                for x, w in (cpu, dev):
+                    out = torch.nn.functional.linear(x, w)
+                    out.backward(torch.ones_like(out))
+                for c, d in zip(cpu, dev, strict=True):
+                    self.assertEqual(d.grad.cpu(), c.grad)
+
     def test_where_with_empty_operand(self):
         cases = {
             "broadcast": (torch.zeros(0, 1, dtype=torch.bool), torch.empty(0, 64), torch.randn(1, 64)),
