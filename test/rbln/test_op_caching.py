@@ -6,7 +6,6 @@ from typing import ClassVar
 
 import pytest
 import torch
-from packaging.version import Version
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
 from torch.testing._internal.common_utils import parametrize, run_tests, TestCase
 
@@ -209,11 +208,11 @@ class TestOpCaching(TestCase):
     @pytest.mark.torch_rbln_only
     @dtypes(*SUPPORTED_DTYPES)
     def test_linear_graph_mode_across_weights(self, dtype):
-        """Graph mode gives each module its own result, with or without a new graph.
+        """Graph mode keeps the weight in the graph, so a module with other weights
+        compiles a new graph and still gives its own result.
 
-        On torch < 2.14 rebel-compiler keeps the weight in the graph, so a module with
-        other weights compiles a new graph. On torch >= 2.14 the weight is a graph
-        input, as in eager, so that module reuses the graph.
+        If rebel-compiler drops its weight specialization patch, the graph is reused
+        as in eager, and this test must expect that instead.
         """
         cpu_tensor = torch.randn((2, 64), dtype=dtype, device="cpu")
         linear, cpu_out = self._linear_and_cpu_out(cpu_tensor, dtype)
@@ -228,12 +227,8 @@ class TestOpCaching(TestCase):
         rbln_out = compiled(rbln_tensor)  # Initial compilation
         self.assertEqual(torch._dynamo.utils.counters["stats"]["unique_graphs"], 1)
 
-        other_rbln_out = other_compiled(rbln_tensor)
-        weight_is_graph_input = Version(torch.__version__) >= Version("2.14.0")
-        self.assertEqual(
-            torch._dynamo.utils.counters["stats"]["unique_graphs"],
-            1 if weight_is_graph_input else 2,
-        )
+        other_rbln_out = other_compiled(rbln_tensor)  # Recompilation
+        self.assertEqual(torch._dynamo.utils.counters["stats"]["unique_graphs"], 2)
 
         self.assertEqual(rbln_out, cpu_out, atol=ATOL, rtol=RTOL)
         self.assertEqual(other_rbln_out, other_cpu_out, atol=ATOL, rtol=RTOL)
