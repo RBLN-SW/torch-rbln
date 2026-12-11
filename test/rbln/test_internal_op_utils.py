@@ -1109,6 +1109,16 @@ class TestEmptyInputOps(TestCase):
             with self.subTest(op=op.__name__), self.assertRaisesRegex(RuntimeError, "Expected reduction dim"):
                 op(x)
 
+    @pytest.mark.usefixtures("enable_deploy_mode")  # keeps the NaN bias off the NaN/Inf CPU fallback
+    def test_addmm_with_empty_operand(self):
+        bias = torch.randn(3, 64, dtype=torch.float16)
+        k0 = (torch.empty(3, 0, dtype=torch.float16), torch.empty(0, 64, dtype=torch.float16))
+        self._check(lambda b, m1, m2: torch.addmm(b, m1, m2, beta=2, alpha=3), bias, *k0)
+        # beta=0 ignores the bias, NaN included.
+        self._check(lambda b, m1, m2: torch.addmm(b, m1, m2, beta=0), torch.full_like(bias, float("nan")), *k0)
+        rows0 = (torch.empty(0, 64, dtype=torch.float16), torch.randn(64, 64, dtype=torch.float16))
+        self._check(torch.addmm, torch.randn(64, dtype=torch.float16), *rows0)
+
     def test_linear_with_empty_operand(self):
         cases = {
             "in_features=0": ((3, 0), (64, 0)),

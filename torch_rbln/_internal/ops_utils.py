@@ -476,7 +476,9 @@ def broadcast_args_general(tensor_args, args):
 def handle_empty_addmm(tensor_args, beta):
     result_shape = _estimate_mm_shape(tensor_args[1].shape, tensor_args[2].shape)
     ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device=_empty_result_device(tensor_args))
-    ret.add_(tensor_args[0], alpha=beta)
+    # Upstream ignores the bias when beta is 0, so NaN in it does not propagate.
+    if beta != 0:
+        ret.add_(tensor_args[0], alpha=beta)
     return ret, ret.shape
 
 
