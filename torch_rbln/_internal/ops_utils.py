@@ -1,3 +1,4 @@
+import functools
 import math
 import os
 import sys
@@ -10,7 +11,7 @@ import torch
 from torch.utils._pytree import tree_flatten, tree_unflatten
 
 from torch_rbln import _C
-from torch_rbln._internal.compile_cache import compile_rbln_cached_entry
+from torch_rbln._internal.compile_cache import compile_rbln_cached_entry, register_compiled_op_alias
 from torch_rbln._internal.env_utils import is_nan_inf_check_enabled, is_rbln_deploy, use_device_group_num_devices
 from torch_rbln._internal.log_utils import rbln_log_warn, rbln_log_warn_once, rbln_record_cpu_fallback
 from torch_rbln._internal.warm_cache import install_pending as _install_warm_cache_pending
@@ -210,6 +211,29 @@ def extract_device_id_from_inputs(*args, **kwargs):
         if isinstance(tensor, torch.Tensor) and tensor.device.type == "rbln":
             return tensor.device.index
     return None
+
+
+@functools.cache
+def _held_views(ports: tuple[int, ...]):
+    # The released rebel-compiler wheel is obfuscated, so pyrefly cannot see this name.
+    # pyrefly: ignore[missing-module-attribute]
+    from rebel.core.compilation._physical_view import HeldViews  # noqa: PLC0415
+
+    return HeldViews(None, list(ports))
+
+
+def held_view_key(tensors, *, declare_held_pv: bool) -> tuple | None:
+    """The backend's held-view key for these inputs, while it declares held views.
+
+    The eager cache uses this key to select a runtime when it skips ``HeldViewGuard``.
+    A strided copy also accepts the input view its runtime gives a fresh buffer.
+    """
+    if not declare_held_pv:
+        return None
+    ports = tuple(i for i, t in enumerate(tensors) if t.device.type == "rbln")
+    if not ports:
+        return None
+    return _held_views(ports).key(tensors)
 
 
 def extract_warm_cache_key(*args, **kwargs):
@@ -1742,7 +1766,15 @@ def view_recipes_for_positional(view_recipes_flat, positional_count):
 
 
 def compile_and_run_view_aware(
-    op_callable, op_name, args, kwargs_filtered, out_tensor, *, out_alias_arg_pos=None, align_check="inputs"
+    op_callable,
+    op_name,
+    args,
+    kwargs_filtered,
+    out_tensor,
+    *,
+    out_alias_arg_pos=None,
+    align_check="inputs",
+    declare_held_pv=False,
 ):
     """Centralized view-aware rbln-compile dispatch.
 
@@ -1765,6 +1797,13 @@ def compile_and_run_view_aware(
       while the runtime is now compiled for the (different) base shape.
       Future calls re-enter Python and hit the compile_rbln_cached cache —
       ~50 µs/call overhead, still cheap relative to host materialization.
+    - Also skips the warm-cache install when ``held_view_key`` returns a key:
+      the C++ key carries no held view, so it would serve this runtime to a
+      call whose input sits in another view.
+
+    ``declare_held_pv`` asks the backend to declare each device input's held
+    physical view. The held-view key then joins the eager cache key, so each
+    view gets its own runtime.
 
     ``get_rbln_compile_op_depth`` is imported in the body because
     ``torch_compile_patch_helpers`` imports this module.
@@ -1858,6 +1897,8 @@ def compile_and_run_view_aware(
     if not use_device_group_num_devices():
         compile_options["num_devices"] = 1
     compile_options["_runtime_holder"] = []
+    if declare_held_pv:
+        compile_options["declare_held_pv"] = True
 
     if out_tensor is None:
         result_tensor = None
@@ -1875,11 +1916,14 @@ def compile_and_run_view_aware(
 
     op_module = get_view_op_module(op_callable, view_recipes)
 
+    tensors = extract_tensors(view_args) + extract_tensors(view_kwargs)
+    held_key = held_view_key(tensors, declare_held_pv=declare_held_pv)
+    device_cache_key = extract_warm_cache_key(*view_args, **view_kwargs)
     entry = compile_rbln_cached_entry(
         op_module,
         dynamic=False,
         options=compile_options,
-        device_cache_key=extract_warm_cache_key(*view_args, **view_kwargs),
+        device_cache_key=device_cache_key if held_key is None else (*device_cache_key, held_key),
     )
     # An ``out`` of another shape is not bound: the shim resizes it and copies into it.
     if result_tensor is not None and entry.out_shape not in (None, result_tensor.shape):
@@ -1891,7 +1935,6 @@ def compile_and_run_view_aware(
     # runtime serves the copy on the host view and ``out`` stays off the device
     # until something else consumes it, while a bound output is written on the
     # device and marked device-latest.
-    tensors = extract_tensors(view_args) + extract_tensors(view_kwargs)
     runtime = entry.runtime()
     if runtime is not None and entry.input_order is not None:
         # The compiled callable is skipped: the cache key separates what its
@@ -1907,6 +1950,16 @@ def compile_and_run_view_aware(
         runtime = entry.runtime()
         if runtime is not None and entry.input_order is None:
             entry.input_order = _graph_input_order(runtime, tensors)
+            if declare_held_pv and held_key == (None,) and entry.input_order == (0,):
+                # Another op can relocate the buffer, so read the runtime's config.
+                # pyrefly: ignore[missing-module-attribute]
+                from rebel.core.compilation._physical_view import _input_view_hashes  # noqa: PLC0415
+
+                (own_hash,) = _input_view_hashes(runtime, [0])
+                if own_hash is not None:
+                    register_compiled_op_alias(
+                        entry, op_module, options=compile_options, device_cache_key=(*device_cache_key, (own_hash,))
+                    )
         if isinstance(external_result, torch.Tensor):
             entry.out_shape = external_result.shape
             if result_tensor is not None and result_tensor.shape != entry.out_shape:
@@ -1930,7 +1983,8 @@ def compile_and_run_view_aware(
             external_result = result_tensor
     if result_tensor is None:
         result_tensor = external_result
-    if not has_views and not moved_cpu_scalars and not entry.evicted:
+    # The C++ key has no held view, so a held-view variant stays on this path.
+    if not has_views and not moved_cpu_scalars and held_key is None and not entry.evicted:
         # install_pending empties the list it is given; the entry keeps its own. An
         # unaligned call got here only because `align` is disabled: mark its entry,
         # so the C++ hit path skips it once the alignment fallback is on again.

@@ -111,7 +111,12 @@ The release pipeline tags the build's commit, which can be on any branch.
 The pipeline does the following:
 
 1. Tags the commit and creates a GitHub Release for a final release or a
-   post-release.
+   post-release. An `a0` tag, such as `v0.13.0a0`, also tags the commit with
+   the `.dev0` tag of the same version, such as `v0.13.0.dev0`, from which the
+   development builds that follow count. When the build releases wheels, it
+   triggers another release build for the `.dev0` tag on the same commit, which
+   releases the `.dev0` wheels. The `a0` wheels build only after that build
+   passes.
 2. Builds the `Release` wheels that release checks build.
 3. Publishes the wheels to the `rbln-internal` index and promotes them to the
    `rbln-nightly` index, without testing them.
