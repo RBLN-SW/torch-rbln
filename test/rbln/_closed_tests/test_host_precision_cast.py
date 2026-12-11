@@ -102,7 +102,7 @@ class TestHostPrecisionCast(TestCase):
         When run on host (or with correct float16 path), result must match CPU float16.
         """
         # 3D shape so dim=2 is valid; include values that stress precision.
-        # An unaligned mean runs on the device, so a storage offset keeps it on the host.
+        # An unaligned mean runs on the device. A storage offset keeps it on the host.
         x = torch.tensor(
             [
                 [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
