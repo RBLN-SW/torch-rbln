@@ -25,7 +25,7 @@ from __future__ import annotations
 import pytest
 import torch
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
-from torch.testing._internal.common_utils import parametrize, run_tests, TestCase
+from torch.testing._internal.common_utils import instantiate_parametrized_tests, parametrize, run_tests, TestCase
 
 from test.utils_v2v import (
     arange as _arange_like,
@@ -491,7 +491,109 @@ class TestCopyV2V(TestCase):
         _eq(dst_dev, viewer(base_cpu).contiguous())
 
 
+@pytest.mark.npu(count=1)
+class TestStridedEngineRoute(TestCase):
+    """Where the device runs strided copies as-is, an aligned one-side-strided copy goes
+    to the strided engine whatever the vaddr: the runtime hands vaddrs out with a bump
+    allocator, so an odd-sized allocation before it leaves the pointers unaligned while
+    the offsets inside each allocation stay aligned.
+    """
+
+    def setUp(self):
+        super().setUp()
+        if not torch.rbln.get_device_name(0).startswith("RBLN-CR"):
+            self.skipTest("the strided engine runs on REBEL only")
+
+    @parametrize("pad", [0, 1, 2, 3])
+    def test_an_aligned_slice_takes_the_strided_engine(self, pad):
+        if pad:
+            torch.empty(pad, dtype=torch.int8, device=DEVICE)
+        src_cpu = torch.randn(4096, 256).to(torch.float16)
+        src_dev = _to_dev(src_cpu)
+        src_dev.mul_(1)  # device-latest, as the runtime needs; on-device math may round
+        src = src_dev[:, :128]
+        dst = torch.empty(4096, 128, dtype=torch.float16, device=DEVICE)
+        with torch.rbln.explain() as p:
+            dst.copy_(src)
+        report = p.dump()
+        self.assertEqual(int(report["hidden_host_bounce"]["total_count"]), 0)
+        self.assertIn("v2v_strided_nd", report["rebel_runtime"]["by_primitive"])
+        runtime = report["runtime_residency"]
+        if not runtime.get("available"):
+            self.skipTest("this runtime build does not report its host transfers")
+        self.assertEqual(runtime.get("real_host_sync_d2h", {}).get("count", 0), 0, "the runtime copied on the host")
+        reject = runtime.get("reject", {})
+        self.assertEqual(reject.get("user_actionable", {}), {})
+        self.assertEqual(reject.get("internal_fallback", {}).get("count", 0), 0)
+        _eq(dst, src_dev.cpu()[:, :128])
+
+
+def c10_strided_supported():
+    return torch.rbln.get_device_name(0).startswith("RBLN-CR")
+
+
+@pytest.mark.npu(count=1)
+class TestUnalignedRunRoute(TestCase):
+    """A strided copy_ whose runs are not 128 B aligned pays one DMA command per run on
+    the device, so past a few runs it takes the host bounce instead.
+    """
+
+    def _copy(self, rows, inner):
+        src_cpu = torch.randn(rows, 128).to(torch.float16)
+        src_dev = _to_dev(src_cpu)
+        src_dev.mul_(1)
+        src = src_dev[:, :inner]
+        dst = torch.empty(rows, inner, dtype=torch.float16, device=DEVICE)
+        with torch.rbln.explain() as p:
+            dst.copy_(src)
+        _eq(dst, src_dev.cpu()[:, :inner])
+        return p.dump()
+
+    @parametrize("rows", [2, 8])
+    def test_few_unaligned_runs_stay_on_device(self, rows):
+        report = self._copy(rows, 32)
+        self.assertEqual(int(report["hidden_host_bounce"]["total_count"]), 0)
+        self.assertIn("v2v_multi", report["rebel_runtime"]["by_primitive"])
+
+    @parametrize("rows", [9, 1024])
+    def test_many_unaligned_runs_take_the_bounce(self, rows):
+        if not c10_strided_supported():
+            self.skipTest("the unaligned run cap is measured on REBEL only")
+        report = self._copy(rows, 32)
+        bounce = report["hidden_host_bounce"]["by_site"]["copy_d2d_host_bounce"]
+        self.assertEqual(int(bounce["count"]), 1)
+        self.assertNotIn("v2v_multi", report["rebel_runtime"]["by_primitive"])
+        self.assertNotIn("v2v_strided_nd", report["rebel_runtime"]["by_primitive"])
+
+    def test_aligned_runs_stay_on_device(self):
+        report = self._copy(1024, 64)
+        self.assertEqual(int(report["hidden_host_bounce"]["total_count"]), 0)
+
+    def test_unaligned_runs_over_a_large_span_stay_on_device(self):
+        if not c10_strided_supported():
+            self.skipTest("the unaligned run cap is measured on REBEL only")
+        src_dev = _to_dev(torch.randn(16, 1 << 19).to(torch.float16))
+        src_dev.mul_(1)
+        src = src_dev[:, :32]
+        dst = torch.empty(16, 32, dtype=torch.float16, device=DEVICE)
+        with torch.rbln.explain() as p:
+            dst.copy_(src)
+        report = p.dump()
+        self.assertEqual(int(report["hidden_host_bounce"]["total_count"]), 0)
+        _eq(dst, src_dev.cpu()[:, :32])
+
+    def test_same_view_with_many_unaligned_runs_is_a_noop(self):
+        base = _to_dev(torch.randn(64, 128).to(torch.float16))
+        base.mul_(1)
+        a, b = base[:, :32], base[:, :32]
+        with torch.rbln.explain() as p:
+            a.copy_(b)
+        self.assertEqual(int(p.dump()["hidden_host_bounce"]["total_count"]), 0)
+
+
 instantiate_device_type_tests(TestCopyV2V, globals(), only_for="privateuse1")
+instantiate_parametrized_tests(TestStridedEngineRoute)
+instantiate_parametrized_tests(TestUnalignedRunRoute)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <set>
 #include <vector>
 
 #include <array>
@@ -37,6 +38,7 @@ enum RtIdx : std::uint8_t {
   // reordering silently remaps every existing reader's columns.
   RT_V2H_MULTI,
   RT_H2V_MULTI,
+  RT_V2V_STRIDED_ND,
   RT_N
 };
 static_assert(
@@ -1435,6 +1437,50 @@ void memcpy_v2v_multi(const std::vector<V2VCopyOp>& copies) {
   RBLN_CHECK(
       !::rbln::rbln_memcpy_v2v_multi(rbln_copies),
       "rbln_memcpy_v2v_multi failed");
+}
+
+void memcpy_v2v_strided_nd(
+    const std::vector<::rbln::V2VStridedNdCopy>& copies) {
+  if (copies.empty()) {
+    return;
+  }
+  RtTimer _rt(RT_V2V_STRIDED_ND);
+  RBLN_LOG_DEBUG(
+      "Calling rbln_memcpy_v2v_strided_nd: n_copies={}", copies.size());
+  check_runtime_rc(
+      ::rbln::rbln_memcpy_v2v_strided_nd(copies),
+      "rbln_memcpy_v2v_strided_nd",
+      fmt::format("{} copies", copies.size()));
+}
+
+size_t v2v_strided_nd_descriptor_count(const ::rbln::V2VStridedNdCopy& copy) {
+  uint64_t count = 0;
+  check_runtime_rc(
+      ::rbln::rbln_v2v_strided_nd_descriptor_count(copy, &count),
+      "rbln_v2v_strided_nd_descriptor_count",
+      fmt::format(
+          "src={:#x} dst={:#x} chunk={}",
+          copy.src_vaddr,
+          copy.dst_vaddr,
+          copy.chunk_size));
+  return static_cast<size_t>(count);
+}
+
+bool memcpy_v2v_strided_supported(c10::DeviceIndex device) {
+  // Only a positive answer is cached: before the device has a context the
+  // runtime says false.
+  static std::mutex mu;
+  static std::set<c10::DeviceIndex> supported;
+  std::lock_guard<std::mutex> lock(mu);
+  if (supported.contains(device)) {
+    return true;
+  }
+  if (!::rbln::rbln_memcpy_v2v_strided_supported(
+          static_cast<uint32_t>(device))) {
+    return false;
+  }
+  supported.insert(device);
+  return true;
 }
 
 void memcpy_h2v_multi(const std::vector<H2VCopyOp>& copies) {

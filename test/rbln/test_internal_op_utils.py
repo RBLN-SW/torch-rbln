@@ -702,7 +702,7 @@ class TestOutTensors(TestCase):
         torch.rbln.synchronize()
 
         # One runtime-owned output's share of live device memory, taken on a sibling op.
-        result = torch.maximum(xv, y)
+        result = torch.maximum(y, xv)
         torch.rbln.synchronize()
         with_result = torch.rbln.memory_allocated()
         del result

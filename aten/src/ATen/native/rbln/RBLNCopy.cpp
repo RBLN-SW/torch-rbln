@@ -30,8 +30,8 @@ namespace at::native::rbln {
 namespace {
 
 // A strided device->device copy whose source is a classifiable view runs as one
-// compiled device program (``torch_rbln::copy_strided_view``) instead of one
-// descriptor per contiguous run. Two conditions decide whether that program is
+// compiled device program (``torch_rbln::copy_strided_view``) instead of the
+// strided v2v engine below. Two conditions decide whether that program is
 // worth reaching for, and both are facts about the compiler rather than tuning
 // knobs:
 //
@@ -496,30 +496,19 @@ void tensor_copy_from_rbln_to_rbln(
     return;
   }
 
-  // One compiled program beats both routes below when the source view is
-  // classifiable: the strided engine pays a descriptor per contiguous run, and
-  // a KV block read head-major and written token-major breaks into runs of a
-  // single row -- far past the cap, so the real alternative is the host bounce.
+  // A classifiable source view goes out as one compiled program. Otherwise the
+  // strided engine below pays a descriptor per strided run (one per head for a
+  // head-major to token-major KV copy), or the host bounce.
   if (try_view_copy(rbln_dst, rbln_src)) {
     return;
   }
 
-  // Strided copy: route to the on-device v2v engine while the outer iteration
-  // count stays within ::rbln::kMaxV2VMultiCopies. A larger fan-out would still
-  // reach the device — V2VBatch::submit splits a batch at that cap — but it
-  // pays one descriptor per contiguous run, and where that stops beating the
-  // host bounce below is unmeasured, so a fan-out past the cap takes the
-  // bounce.
+  // Strided copy: route to the on-device v2v engine unless the host bounce
+  // below is cheaper (strided_v2v_stays_on_device has the measured rule).
   if (rbln_src.sizes() == rbln_dst.sizes() &&
       rbln_src.scalar_type() == rbln_dst.scalar_type() &&
       rbln_src.device() == rbln_dst.device()) {
-    const auto inner_start = common_inner_start(
-        rbln_src.sizes(), rbln_src.strides(), rbln_dst.strides());
-    int64_t outer_count = 1;
-    for (int64_t i = 0; i < inner_start; ++i) {
-      outer_count *= rbln_src.size(i);
-    }
-    if (outer_count <= static_cast<int64_t>(::rbln::kMaxV2VMultiCopies)) {
+    if (strided_v2v_stays_on_device(rbln_dst, rbln_src)) {
       strided_v2v_copy(rbln_dst, rbln_src, "aten::copy_");
       return;
     }

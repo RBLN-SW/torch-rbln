@@ -43,6 +43,13 @@ void strided_v2v_copy(
     c10::rbln::V2VBatch& batch);
 
 /**
+ * @brief Whether copy_ should run strided_v2v_copy(dst, src) on the device
+ * rather than bounce it through the host. Same preconditions as
+ * strided_v2v_copy.
+ */
+bool strided_v2v_stays_on_device(const at::Tensor& dst, const at::Tensor& src);
+
+/**
  * @brief Convenience overload: allocates a temporary batch and submits it
  * inline through submit_or_fallback, which takes `op_name`. Use the
  * batch-aware overload for multi-step kernels.

@@ -1,10 +1,13 @@
 #include <ATen/native/rbln/RBLNStridedV2V.h>
 
+#include <ATen/EmptyTensor.h>
 #include <ATen/native/rbln/RBLNStrideUtils.h>
 #include <ATen/native/rbln/RBLNTensorUtils.h>
 #include <c10/rbln/RBLNFallbackConfig.h>
+#include <c10/rbln/RBLNFunctions.h>
 #include <c10/rbln/RBLNLogging.h>
 #include <c10/util/Exception.h>
+#include <rebel/runtime/api/rbln_runtime_api.h>
 
 #include <cstdint>
 #include <functional>
@@ -12,6 +15,81 @@
 #include <vector>
 
 namespace at::native::rbln {
+
+namespace {
+
+struct StridedV2VDesc {
+  size_t inner_block_bytes;
+  std::vector<int64_t> outer_sizes;
+  std::vector<int64_t> src_byte_strides;
+  std::vector<int64_t> dst_byte_strides;
+};
+
+StridedV2VDesc describe_strided_v2v(
+    const at::Tensor& dst,
+    const at::Tensor& src) {
+  const auto rank = dst.dim();
+  const auto elm = static_cast<size_t>(dst.element_size());
+  const auto sizes = dst.sizes();
+  const auto src_strides = src.strides();
+  const auto dst_strides = dst.strides();
+
+  const int64_t inner_start =
+      common_inner_start(sizes, src_strides, dst_strides);
+
+  // Inner block size = product of dims [inner_start, rank). May be 1 if no
+  // joint contig suffix exists (e.g. both sides non-contig at the innermost
+  // non-size-1 dim) — that is correct, just slow.
+  int64_t inner_block_elems = 1;
+  for (int64_t i = inner_start; i < rank; ++i) {
+    inner_block_elems *= sizes[i];
+  }
+  const size_t inner_block_bytes = static_cast<size_t>(inner_block_elems) * elm;
+
+  // Outer description (dims [0, inner_start)). Byte-strides; stride 0
+  // (broadcast) is preserved verbatim so the same source memory replicates
+  // across writes.
+  std::vector<int64_t> outer_sizes_vec(
+      sizes.begin(), sizes.begin() + inner_start);
+  std::vector<int64_t> src_byte_strides(inner_start);
+  std::vector<int64_t> dst_byte_strides(inner_start);
+  const int64_t elm_signed = static_cast<int64_t>(elm);
+  int64_t outer_count = 1;
+  for (int64_t i = 0; i < inner_start; ++i) {
+    src_byte_strides[i] = src_strides[i] * elm_signed;
+    dst_byte_strides[i] = dst_strides[i] * elm_signed;
+    outer_count *= sizes[i];
+  }
+
+  RBLN_LOG_DEBUG(
+      "strided_v2v_copy: sizes={} src_strides={} dst_strides={} inner_start={} inner_block_bytes={} outer_count={}",
+      c10::str(sizes),
+      c10::str(src_strides),
+      c10::str(dst_strides),
+      inner_start,
+      inner_block_bytes,
+      outer_count);
+
+  return {
+      .inner_block_bytes = inner_block_bytes,
+      .outer_sizes = std::move(outer_sizes_vec),
+      .src_byte_strides = std::move(src_byte_strides),
+      .dst_byte_strides = std::move(dst_byte_strides)};
+}
+
+// The allocator gives each storage its own runtime allocation.
+c10::rbln::V2VAllocOffsets alloc_offsets(
+    const at::Tensor& dst,
+    const at::Tensor& src) {
+  const auto offset = [](const at::Tensor& t) {
+    return static_cast<int64_t>(
+        static_cast<const char*>(t.data_ptr()) -
+        static_cast<const char*>(t.storage().data()));
+  };
+  return {.dst = offset(dst), .src = offset(src)};
+}
+
+} // namespace
 
 void strided_v2v_copy(
     const at::Tensor& dst,
@@ -68,53 +146,62 @@ void strided_v2v_copy(
     return;
   }
 
-  const auto sizes = dst.sizes();
-  const auto src_strides = src.strides();
-  const auto dst_strides = dst.strides();
-
-  const int64_t inner_start =
-      common_inner_start(sizes, src_strides, dst_strides);
-
-  // Inner block size = product of dims [inner_start, rank). May be 1 if no
-  // joint contig suffix exists (e.g. both sides non-contig at the innermost
-  // non-size-1 dim) — that is correct, just slow.
-  int64_t inner_block_elems = 1;
-  for (int64_t i = inner_start; i < rank; ++i) {
-    inner_block_elems *= sizes[i];
-  }
-  const size_t inner_block_bytes = static_cast<size_t>(inner_block_elems) * elm;
-
-  // Outer description (dims [0, inner_start)). Byte-strides; stride 0
-  // (broadcast) is preserved verbatim so the same source memory replicates
-  // across writes.
-  std::vector<int64_t> outer_sizes_vec(
-      sizes.begin(), sizes.begin() + inner_start);
-  std::vector<int64_t> src_byte_strides(inner_start);
-  std::vector<int64_t> dst_byte_strides(inner_start);
-  const int64_t elm_signed = static_cast<int64_t>(elm);
-  int64_t outer_count = 1;
-  for (int64_t i = 0; i < inner_start; ++i) {
-    src_byte_strides[i] = src_strides[i] * elm_signed;
-    dst_byte_strides[i] = dst_strides[i] * elm_signed;
-    outer_count *= sizes[i];
-  }
-
-  RBLN_LOG_DEBUG(
-      "strided_v2v_copy: sizes={} src_strides={} dst_strides={} inner_start={} inner_block_bytes={} outer_count={}",
-      c10::str(sizes),
-      c10::str(src_strides),
-      c10::str(dst_strides),
-      inner_start,
-      inner_block_bytes,
-      outer_count);
-
+  const auto desc = describe_strided_v2v(dst, src);
   batch.enqueue_strided(
       dst.data_ptr(),
       src.data_ptr(),
-      inner_block_bytes,
-      c10::IntArrayRef(outer_sizes_vec),
-      c10::IntArrayRef(src_byte_strides),
-      c10::IntArrayRef(dst_byte_strides));
+      desc.inner_block_bytes,
+      c10::IntArrayRef(desc.outer_sizes),
+      c10::IntArrayRef(desc.src_byte_strides),
+      c10::IntArrayRef(desc.dst_byte_strides));
+}
+
+namespace {
+
+// Measured: the device path costs a fixed launch plus a term per unaligned
+// descriptor; the host bounce costs a fixed launch plus a term per byte moved.
+// The byte cap sits well below the per-descriptor break-even, for margin.
+constexpr size_t kMaxUnalignedDeviceDescriptors = 8;
+constexpr size_t kMaxBounceBytesPerDescriptor = size_t{128} * 1024;
+
+size_t span_bytes(const at::Tensor& t) {
+  return at::detail::computeStorageNbytes(
+      t.sizes(), t.strides(), t.element_size());
+}
+
+} // namespace
+
+bool strided_v2v_stays_on_device(const at::Tensor& dst, const at::Tensor& src) {
+  if (is_same_view(dst, src)) {
+    return true;
+  }
+  const auto desc = describe_strided_v2v(dst, src);
+  const size_t count = c10::rbln::v2v_descriptor_count(
+      dst.data_ptr(),
+      src.data_ptr(),
+      desc.inner_block_bytes,
+      c10::IntArrayRef(desc.outer_sizes),
+      c10::IntArrayRef(desc.src_byte_strides),
+      c10::IntArrayRef(desc.dst_byte_strides));
+  // Past this many descriptors, whether the device path still beats the bounce
+  // is unmeasured.
+  if (count > ::rbln::kMaxV2VMultiCopies) {
+    return false;
+  }
+  if (count <= kMaxUnalignedDeviceDescriptors ||
+      !c10::rbln::memcpy_v2v_strided_supported(dst.device().index()) ||
+      c10::rbln::v2v_descriptors_aligned(
+          desc.inner_block_bytes,
+          c10::IntArrayRef(desc.outer_sizes),
+          c10::IntArrayRef(desc.src_byte_strides),
+          c10::IntArrayRef(desc.dst_byte_strides),
+          alloc_offsets(dst, src))) {
+    return true;
+  }
+  const size_t dst_bytes = dst.is_contiguous()
+      ? static_cast<size_t>(dst.numel()) * dst.element_size()
+      : 2 * span_bytes(dst);
+  return span_bytes(src) + dst_bytes > count * kMaxBounceBytesPerDescriptor;
 }
 
 void strided_v2v_copy(
