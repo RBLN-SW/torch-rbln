@@ -1,7 +1,7 @@
 """Cross-process RBLN device memory, exposed as ``torch.rbln.ipc``.
 
-A tensor from :func:`empty_exportable` can be shared with another process on the same
-device: :func:`export_tensor` turns it into an :class:`IpcHandle`, and
+An RBLN tensor can be shared with another process on the same device:
+:func:`export_tensor` turns it into an :class:`IpcHandle`, and
 :func:`open_tensor` in the other process maps the same memory back as a tensor. Callers
 only deal with the logical tensor. How the runtime lays the memory out on device
 (sharding across chiplets, dtype transforms) travels inside ``IpcHandle.payload`` and is
@@ -71,11 +71,13 @@ def empty_exportable(
     dtype: torch.dtype = torch.float32,
     device: int | str | torch.device | None = None,
 ) -> torch.Tensor:
-    """Allocate an uninitialized RBLN tensor that :func:`export_tensor` can export.
+    """Allocate an uninitialized RBLN tensor that :func:`export_tensor` always exports.
 
-    Only tensors from this function can be exported. The runtime places the memory
-    on device like any other tensor, for example in the layout a compiled model asks
-    for on its first use. :func:`export_tensor` fixes that layout from then on.
+    Use it on RBLN drivers before 4.1, which export no other tensor, or to export a
+    tensor without exposing the other tensors in its cached device memory.
+    The runtime places the memory on device like any other tensor, for example in
+    the layout a compiled model asks for on its first use. :func:`export_tensor`
+    fixes that layout from then on.
 
     Args:
         shape: Shape of the tensor.
@@ -90,13 +92,17 @@ def empty_exportable(
 def export_tensor(tensor: torch.Tensor) -> tuple[IpcHandle, list[int]]:
     """Export ``tensor`` so another process on the same device can open it.
 
-    The tensor must come from :func:`empty_exportable` and cover its whole storage
-    (contiguous, zero storage offset). If nothing has placed it on device yet, it is
-    placed flat first. That default placement keeps the whole tensor in one contiguous
-    area, so a tensor too large for it must be placed before its first export, for
-    example by the compiled model that uses it. From the first export on, its device
-    layout stays fixed: operations that would move or resize it raise instead. The
-    exporter must keep ``tensor`` alive while any other process uses the handle.
+    The tensor must cover its whole storage (contiguous, zero storage offset). A tensor
+    not from :func:`empty_exportable` needs RBLN driver 4.1 or later. Its fds expose the
+    whole cached device segment it sits in, other live tensors included, so share them
+    only with trusted processes. That segment leaves the cache and goes back to the
+    driver once every local tensor in it is freed. If nothing has placed it
+    on device yet, it is placed flat first. That default placement keeps the whole
+    tensor in one contiguous area, so a tensor too large for it must be placed before
+    its first export, for example by the compiled model that uses it. From the first
+    export on, its device layout stays fixed: operations that would move or resize it
+    raise instead. The exporter must keep ``tensor`` alive while any other process
+    uses the handle.
 
     Returns ``(handle, fds)``. ``handle`` pickles. ``fds`` are dma-buf file
     descriptors owned by the caller: pass them to the other process with fd-passing
@@ -104,8 +110,10 @@ def export_tensor(tensor: torch.Tensor) -> tuple[IpcHandle, list[int]]:
     them once sent. Their number is an implementation detail.
 
     Args:
-        tensor: An RBLN tensor from :func:`empty_exportable`.
+        tensor: The RBLN tensor to export.
     """
+    if tensor.device.type == "rbln":
+        _check_supported(tensor.device)
     nbytes, payload, fds = torch_rbln._C._export_device_memory(tensor)
     handle = IpcHandle(
         payload=payload,
