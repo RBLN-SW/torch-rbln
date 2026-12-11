@@ -1,3 +1,5 @@
+import math
+
 import torch
 
 
@@ -32,9 +34,11 @@ def linear_backward_rbln(
 
     if compute_grad_weight:
         # Reshape grad_output and input to 2D matrices
-        # for a single matrix multiplication
-        grad_output_reshaped = grad_output.reshape(-1, grad_output.shape[-1])
-        input_reshaped = input.reshape(-1, input.shape[-1])
+        # for a single matrix multiplication. The row count is explicit because
+        # -1 is ambiguous when in_features or out_features is 0.
+        rows = math.prod(input.shape[:-1])
+        grad_output_reshaped = grad_output.reshape(rows, grad_output.shape[-1])
+        input_reshaped = input.reshape(rows, input.shape[-1])
 
         # Perform matrix multiplication to get grad_weight
         grad_weight = torch.matmul(grad_output_reshaped.T, input_reshaped)
