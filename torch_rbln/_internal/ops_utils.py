@@ -76,6 +76,13 @@ def _estimate_mm_shape(shape1, shape2):
     return (shape1[0], shape2[1])
 
 
+def _estimate_bmm_shape(shape1, shape2):
+    if len(shape1) != 3 or len(shape2) != 3 or shape1[0] != shape2[0]:
+        msg = "bmm input shapes are unmatched"
+        raise RuntimeError(msg)
+    return (shape1[0], *_estimate_mm_shape(shape1[1:], shape2[1:]))
+
+
 def _empty_result_device(tensors):
     """Return the device of an empty-input result.
 
@@ -350,7 +357,8 @@ def handle_empty_reduction(op, input: torch.Tensor, dim: int | Sequence[int] | N
 
 
 def handle_empty_mm(tensor_args):
-    result_shape = _estimate_mm_shape(tensor_args[0].shape, tensor_args[1].shape)
+    estimate_shape = _estimate_bmm_shape if tensor_args[0].dim() == 3 else _estimate_mm_shape
+    result_shape = estimate_shape(tensor_args[0].shape, tensor_args[1].shape)
     ret = torch.zeros(result_shape, dtype=tensor_args[0].dtype, device=_empty_result_device(tensor_args))
     return ret, ret.shape
 

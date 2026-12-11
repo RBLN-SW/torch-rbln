@@ -226,7 +226,7 @@ class OpCategories:
     EMPTY_TENSOR_HANDLING_MAP: ClassVar[list[tuple[set[str], str]]] = [
         (REDUCTION_OPS, "reduction"),
         (BROADCASTABLE_OPS, "broadcastable"),
-        ({"mm"}, "mm"),
+        ({"mm", "bmm"}, "mm"),
         ({"where"}, "where"),
         ({"masked_fill"}, "masked_fill"),
         ({"addmm"}, "addmm"),

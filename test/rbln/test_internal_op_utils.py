@@ -1093,6 +1093,16 @@ class TestEmptyInputOps(TestCase):
                     self._check(op, empty, other)
                     self._check(op, other, empty)
 
+    def test_bmm_with_empty_operand(self):
+        cases = {
+            "k=0": ((2, 3, 0), (2, 0, 64)),
+            "m=0": ((2, 0, 64), (2, 64, 64)),
+            "batch=0": ((0, 3, 64), (0, 64, 64)),
+        }
+        for name, (s1, s2) in cases.items():
+            with self.subTest(case=name):
+                self._check(torch.bmm, torch.randn(s1, dtype=torch.float16), torch.randn(s2, dtype=torch.float16))
+
     def test_where_with_empty_operand(self):
         cases = {
             "broadcast": (torch.zeros(0, 1, dtype=torch.bool), torch.empty(0, 64), torch.randn(1, 64)),
