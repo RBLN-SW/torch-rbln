@@ -845,10 +845,11 @@ its outcome:
   its own side (`test_file_offloading.py`);
 - it tests the harness itself (`test_isolation_guards.py`).
 
-Mark it on the module (`pytestmark = pytest.mark.torch_rbln_only`) with a
-comment saying which of those it is; the reason is the reviewable part, not the
-marker. `torch-rbln`'s own lanes run these tests as before — the marker only
-removes them from someone else's gate.
+Add `@pytest.mark.torch_rbln_only` to the test or its class. If every test in
+the file qualifies, set `pytestmark = pytest.mark.torch_rbln_only` at module
+level instead. A short comment on why the test qualifies is recommended.
+The marker only skips these tests in `rebel-compiler`'s CI. `torch-rbln`'s own
+CI still runs them.
 
 Cost is part of the judgment, in one direction only: a file that costs nothing
 stays in the lane even when its subject is arguably ours, because the risk of
