@@ -300,10 +300,9 @@ class TestDispatchShimWrappedScalar(TestCase):
 
     Two things follow for the shim. The pre-check must not count it against the
     "all-scalar inputs" rule, or `add(tensor, 1.0)` would take the CPU fallback.
-    And the warm cache must key it by *value* and keep it out of the runtime
-    inputs: a hit that handed its host pointer to the runtime failed and erased
-    the entry, so every python-scalar op ran the Python path forever, while a
-    key that ignored the value would let `a + 2` return `a + 1`.
+    The warm cache must distinguish scalar values and argument positions.
+    It must also keep wrapped scalars out of runtime inputs: passing the host
+    pointer on a hit used to fail and erase the entry.
     """
 
     def setUp(self) -> None:
@@ -349,6 +348,17 @@ class TestDispatchShimWrappedScalar(TestCase):
         self.assertEqual(again2, r2)
         self.assertEqual(r1[0, 0].item(), 2.0)
         self.assertEqual(r2[0, 0].item(), 3.0)
+
+    @parametrize("clear_cpp_cache", [False, True])
+    def test_sub_preserves_scalar_position(self, device, clear_cpp_cache) -> None:
+        cpu = torch.arange(64, dtype=torch.float32)
+        x = cpu.to(device)
+        self.assertEqual((x - 3).cpu(), cpu - 3)
+        if clear_cpp_cache:
+            _C._warmcache_clear()
+        self.assertEqual((3 - x).cpu(), 3 - cpu)
+        self.assertEqual((x - 3).cpu(), cpu - 3)
+        self.assertEqual(_C._warmcache_size(), 2)
 
     def test_int_float_and_op_scalars_do_not_collide(self) -> None:
         a = torch.ones(1, 64, dtype=torch.float16, device="rbln")

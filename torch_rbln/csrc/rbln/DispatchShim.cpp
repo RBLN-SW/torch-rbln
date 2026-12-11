@@ -668,7 +668,7 @@ bool build_cache_key(
         const auto sv = wrapped_scalar_value(t);
         if (!sv)
           return false;
-        out_key.scalars.push_back(*sv);
+        out_key.scalars.emplace_back(i, *sv);
         continue;
       }
       TensorProfile tp;
@@ -696,7 +696,7 @@ bool build_cache_key(
       // Treat `None` slot as a Missing scalar — keeps positional structure
       // without requiring us to distinguish "optional scalar absent" from
       // "optional tensor absent"; both just miss if later calls differ.
-      out_key.scalars.push_back(ScalarValue::missing());
+      out_key.scalars.emplace_back(i, ScalarValue::missing());
     } else if (iv.isTensorList() || iv.isList() || iv.isString()) {
       // Bail out to pybind for two distinct kinds of unsupported slots:
       //   * Lists are not handled by the warm-cache path yet (no shim op
@@ -709,7 +709,7 @@ bool build_cache_key(
       //     Missing.
       return false;
     } else {
-      out_key.scalars.push_back(ival_to_scalar(iv));
+      out_key.scalars.emplace_back(i, ival_to_scalar(iv));
     }
   }
   return true;

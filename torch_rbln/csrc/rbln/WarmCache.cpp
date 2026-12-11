@@ -40,7 +40,8 @@ std::size_t CacheKeyHash::operator()(const CacheKey& k) const noexcept {
     }
     hash_combine_size_t(h, 0xa5a5a5a5ULL);
   }
-  for (const auto& s : k.scalars) {
+  for (const auto& [arg_index, s] : k.scalars) {
+    hash_combine_size_t(h, arg_index);
     hash_combine_size_t(h, std::hash<uint8_t>{}(static_cast<uint8_t>(s.tag)));
     switch (s.tag) {
       case ScalarValue::Tag::Int:
