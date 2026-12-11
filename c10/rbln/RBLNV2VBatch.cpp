@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <vector>
 
@@ -24,10 +23,11 @@ constexpr const char* kWho = "V2VBatch";
 // v2v_descriptors_aligned.
 constexpr int64_t kStridedAlign = 128;
 
-// The N-d description of a strided range, or nullopt for one the flat path
-// must validate or expand (empty, non-positive size, negative stride).
-std::optional<V2VStridedNdCopyOp> strided_nd_op(
-    void* dst,
+// The N-d description of a same-device strided range, or nullopt for one the
+// flat path must validate, expand or route per entry (empty, non-positive size,
+// negative stride, cross-device).
+std::optional<::rbln::V2VStridedNdCopy> strided_nd_op(
+    const void* dst,
     const void* src,
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
@@ -38,64 +38,73 @@ std::optional<V2VStridedNdCopyOp> strided_nd_op(
       outer_sizes.size() != dst_byte_strides.size()) {
     return std::nullopt;
   }
+  ::rbln::V2VStridedNdCopy op{
+      .src_vaddr = reinterpret_cast<uint64_t>(src),
+      .dst_vaddr = reinterpret_cast<uint64_t>(dst),
+      .chunk_size = static_cast<uint64_t>(inner_block_bytes)};
   for (size_t d = 0; d < outer_sizes.size(); ++d) {
     if (outer_sizes[d] <= 0 || src_byte_strides[d] < 0 ||
         dst_byte_strides[d] < 0) {
       return std::nullopt;
     }
+    op.sizes.push_back(static_cast<uint64_t>(outer_sizes[d]));
+    op.src_strides.push_back(static_cast<uint64_t>(src_byte_strides[d]));
+    op.dst_strides.push_back(static_cast<uint64_t>(dst_byte_strides[d]));
   }
-  return V2VStridedNdCopyOp{
-      .dst = dst,
-      .src = src,
-      .chunk_bytes = inner_block_bytes,
-      .sizes = outer_sizes.vec(),
-      .src_strides = src_byte_strides.vec(),
-      .dst_strides = dst_byte_strides.vec()};
+  if (get_torch_device_id(src) != get_torch_device_id(dst)) {
+    return std::nullopt;
+  }
+  return op;
 }
 
-size_t chunk_count(c10::IntArrayRef outer_sizes) {
+template <typename Sizes>
+size_t chunk_count(const Sizes& sizes) {
   int64_t n = 1;
-  for (const int64_t s : outer_sizes) {
-    n *= s;
+  for (const auto s : sizes) {
+    n *= static_cast<int64_t>(s);
   }
   return static_cast<size_t>(std::max<int64_t>(n, 0));
 }
 
 // Descriptors the runtime plans for `op` when it walks a dim, nullopt when it
 // would copy chunk by chunk. A walk always needs fewer descriptors than chunks.
-std::optional<size_t> walked_descriptors(const V2VStridedNdCopyOp& op) {
+std::optional<size_t> walked_descriptors(const ::rbln::V2VStridedNdCopy& op) {
   const size_t chunks = chunk_count(op.sizes);
   if (chunks < 2) {
     return std::nullopt;
   }
-  const auto count = v2v_strided_nd_descriptor_count(op);
-  if (!count || *count >= chunks) {
+  const size_t count = v2v_strided_nd_descriptor_count(op);
+  if (count >= chunks) {
     return std::nullopt;
   }
   return count;
 }
 
-void for_each_chunk(
-    const V2VStridedNdCopyOp& op,
-    const std::function<void(void*, const void*)>& fn) {
-  std::vector<int64_t> idx(op.sizes.size(), 0);
-  const size_t chunks = chunk_count(op.sizes);
+// Per-chunk memcpy_v2v of one N-d range, for the per-entry paths of submit().
+void copy_per_chunk(const ::rbln::V2VStridedNdCopy& op) {
+  // NOLINTNEXTLINE(performance-no-int-to-ptr)
+  auto* dst = reinterpret_cast<uint8_t*>(op.dst_vaddr);
+  // NOLINTNEXTLINE(performance-no-int-to-ptr)
+  const auto* src = reinterpret_cast<const uint8_t*>(op.src_vaddr);
+  const std::vector<int64_t> sizes(op.sizes.begin(), op.sizes.end());
+  std::vector<int64_t> idx(sizes.size(), 0);
+  const size_t chunks = chunk_count(sizes);
   for (size_t i = 0; i < chunks; ++i) {
-    int64_t src_off = 0;
-    int64_t dst_off = 0;
+    uint64_t src_off = 0;
+    uint64_t dst_off = 0;
     for (size_t d = 0; d < idx.size(); ++d) {
-      src_off += idx[d] * op.src_strides[d];
-      dst_off += idx[d] * op.dst_strides[d];
+      src_off += static_cast<uint64_t>(idx[d]) * op.src_strides[d];
+      dst_off += static_cast<uint64_t>(idx[d]) * op.dst_strides[d];
     }
-    fn(static_cast<uint8_t*>(op.dst) + dst_off,
-       static_cast<const uint8_t*>(op.src) + src_off);
-    detail::advance_index(idx, op.sizes);
+    memcpy_v2v(
+        dst + dst_off, src + src_off, static_cast<size_t>(op.chunk_size));
+    detail::advance_index(idx, sizes);
   }
 }
 } // namespace
 
 size_t v2v_descriptor_count(
-    void* dst,
+    const void* dst,
     const void* src,
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
@@ -141,7 +150,7 @@ bool v2v_descriptors_aligned(
 
 struct V2VBatch::Impl {
   detail::BatchState<V2VCopyOp> st;
-  std::vector<V2VStridedNdCopyOp> strided;
+  std::vector<::rbln::V2VStridedNdCopy> strided;
   size_t strided_rows = 0;
 
   void reset() noexcept {
@@ -213,12 +222,6 @@ void V2VBatch::submit() {
   const auto& all = impl_->st.pending;
   const auto& strided = impl_->strided;
 
-  const auto per_entry_strided = [](const V2VStridedNdCopyOp& s) {
-    for_each_chunk(s, [&s](void* dst, const void* src) {
-      memcpy_v2v(dst, src, s.chunk_bytes);
-    });
-  };
-
   if (!impl_->st.homogeneous) {
     // Heterogeneous — per-entry memcpy_v2v handles host-bounce internally and
     // tolerates any ordering between entries.
@@ -229,7 +232,7 @@ void V2VBatch::submit() {
       memcpy_v2v(e.dst, e.src, e.nbytes);
     }
     for (const auto& s : strided) {
-      per_entry_strided(s);
+      copy_per_chunk(s);
     }
     return;
   }
@@ -251,7 +254,7 @@ void V2VBatch::submit() {
           strided.size(),
           e.what_without_backtrace());
       for (const auto& s : strided) {
-        per_entry_strided(s);
+        copy_per_chunk(s);
       }
     }
   }
@@ -300,14 +303,11 @@ void V2VBatch::submit() {
     }
   };
 
-  // Work one bulk call may carry. The runtime dispatches at most
-  // ::rbln::kMaxV2VMultiCopies sub-copies per call through the device command
-  // buffer; past that it completes the call by syncing the entries to the host
-  // instead, which leaves the destination storage host-latest and makes the
-  // next device consumer re-upload all of it. Splitting keeps every call on the
-  // device: entries of one batch are disjoint by contract, so the split result
-  // is the same. Unlike RBLNHostBatch's caps this one is the runtime's own
-  // published constant, not a measured one.
+  // Work one bulk call may carry: the runtime's former per-call cap
+  // (::rbln::kMaxV2VMultiCopies). The runtime no longer host-syncs past it, but
+  // splitting keeps a rejection's per-entry replay local to its own call;
+  // entries of one batch are disjoint by contract, so the split result is the
+  // same.
   constexpr size_t kMaxBulkEntries = ::rbln::kMaxV2VMultiCopies;
   if (all.size() <= kMaxBulkEntries) {
     RBLN_LOG_DEBUG(

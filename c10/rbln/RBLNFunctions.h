@@ -607,37 +607,23 @@ struct C10_RBLN_API V2VCopyOp {
 C10_RBLN_API void memcpy_v2v_multi(const std::vector<V2VCopyOp>& copies);
 
 /**
- * @brief One N-d strided device-to-device copy: one `chunk_bytes` block per
- *        index of `sizes`, at dst/src + sum(index[d] * dst/src_strides[d]).
- *        `sizes`, `src_strides` and `dst_strides` have the same length.
- */
-struct C10_RBLN_API V2VStridedNdCopyOp {
-  void* dst;
-  const void* src;
-  size_t chunk_bytes;
-  std::vector<int64_t> sizes;
-  std::vector<int64_t> src_strides;
-  std::vector<int64_t> dst_strides;
-};
-
-/**
  * @brief Batched N-d strided device-to-device copy through
  * rbln_memcpy_v2v_strided_nd. The runtime picks the dim each descriptor walks
  * and splits at its own limits.
  *
- * Same caller contract as memcpy_v2v_multi. Strides must be non-negative.
+ * Same caller contract as memcpy_v2v_multi.
  */
 C10_RBLN_API void memcpy_v2v_strided_nd(
-    const std::vector<V2VStridedNdCopyOp>& copies);
+    const std::vector<::rbln::V2VStridedNdCopy>& copies);
 
 /**
- * @brief Device descriptors memcpy_v2v_strided_nd plans for `copy`
- * (rbln_v2v_strided_nd_descriptor_count): strided descriptors when the runtime
- * can walk a dim, else one per chunk. nullopt when the runtime rejects the
- * copy; the reason goes to the debug log.
+ * @brief Device descriptors memcpy_v2v_strided_nd plans for a same-device
+ * `copy` (rbln_v2v_strided_nd_descriptor_count): strided descriptors when the
+ * runtime can walk a dim, else one per chunk. Throws with the runtime's reason
+ * when it rejects the copy.
  */
-C10_RBLN_API std::optional<size_t> v2v_strided_nd_descriptor_count(
-    const V2VStridedNdCopyOp& copy);
+C10_RBLN_API size_t
+v2v_strided_nd_descriptor_count(const ::rbln::V2VStridedNdCopy& copy);
 
 /**
  * @brief Whether the device runs strided v2v descriptors (REBEL). copy_ keeps

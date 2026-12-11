@@ -1439,65 +1439,30 @@ void memcpy_v2v_multi(const std::vector<V2VCopyOp>& copies) {
       "rbln_memcpy_v2v_multi failed");
 }
 
-namespace {
-
-::rbln::V2VStridedNdCopy to_rbln_strided_nd(const V2VStridedNdCopyOp& c) {
-  RBLN_CHECK(c.chunk_bytes > 0, "memcpy_v2v_strided_nd: empty chunk");
-  RBLN_CHECK(
-      c.src != nullptr && c.dst != nullptr,
-      "memcpy_v2v_strided_nd: null pointer");
-  RBLN_CHECK(
-      c.sizes.size() == c.src_strides.size() &&
-          c.sizes.size() == c.dst_strides.size(),
-      "memcpy_v2v_strided_nd: sizes and strides differ in length");
-  const auto to_u64 = [](const std::vector<int64_t>& v, const char* what) {
-    std::vector<uint64_t> out;
-    out.reserve(v.size());
-    for (const int64_t x : v) {
-      RBLN_CHECK(x >= 0, "memcpy_v2v_strided_nd: negative {}", what);
-      out.push_back(static_cast<uint64_t>(x));
-    }
-    return out;
-  };
-  return {
-      .src_vaddr = reinterpret_cast<uint64_t>(c.src),
-      .dst_vaddr = reinterpret_cast<uint64_t>(c.dst),
-      .chunk_size = static_cast<uint64_t>(c.chunk_bytes),
-      .sizes = to_u64(c.sizes, "size"),
-      .src_strides = to_u64(c.src_strides, "stride"),
-      .dst_strides = to_u64(c.dst_strides, "stride")};
-}
-
-} // namespace
-
-void memcpy_v2v_strided_nd(const std::vector<V2VStridedNdCopyOp>& copies) {
+void memcpy_v2v_strided_nd(
+    const std::vector<::rbln::V2VStridedNdCopy>& copies) {
   if (copies.empty()) {
     return;
   }
   RtTimer _rt(RT_V2V_STRIDED_ND);
-  std::vector<::rbln::V2VStridedNdCopy> rbln_copies;
-  rbln_copies.reserve(copies.size());
-  for (const auto& c : copies) {
-    rbln_copies.push_back(to_rbln_strided_nd(c));
-  }
   RBLN_LOG_DEBUG(
       "Calling rbln_memcpy_v2v_strided_nd: n_copies={}", copies.size());
   check_runtime_rc(
-      ::rbln::rbln_memcpy_v2v_strided_nd(rbln_copies),
+      ::rbln::rbln_memcpy_v2v_strided_nd(copies),
       "rbln_memcpy_v2v_strided_nd",
       fmt::format("{} copies", copies.size()));
 }
 
-std::optional<size_t> v2v_strided_nd_descriptor_count(
-    const V2VStridedNdCopyOp& copy) {
+size_t v2v_strided_nd_descriptor_count(const ::rbln::V2VStridedNdCopy& copy) {
   uint64_t count = 0;
-  if (::rbln::rbln_v2v_strided_nd_descriptor_count(
-          to_rbln_strided_nd(copy), &count) != RBLNRetCode_SUCCESS) {
-    RBLN_LOG_DEBUG(
-        "rbln_v2v_strided_nd_descriptor_count rejected the copy: {}",
-        runtime_cause());
-    return std::nullopt;
-  }
+  check_runtime_rc(
+      ::rbln::rbln_v2v_strided_nd_descriptor_count(copy, &count),
+      "rbln_v2v_strided_nd_descriptor_count",
+      fmt::format(
+          "src={:#x} dst={:#x} chunk={}",
+          copy.src_vaddr,
+          copy.dst_vaddr,
+          copy.chunk_size));
   return static_cast<size_t>(count);
 }
 

@@ -183,8 +183,8 @@ bool strided_v2v_stays_on_device(const at::Tensor& dst, const at::Tensor& src) {
       c10::IntArrayRef(desc.outer_sizes),
       c10::IntArrayRef(desc.src_byte_strides),
       c10::IntArrayRef(desc.dst_byte_strides));
-  // V2VBatch::submit would split past this cap, but where that stops beating
-  // the bounce is unmeasured.
+  // Past this many descriptors, whether the device path still beats the bounce
+  // is unmeasured.
   if (count > ::rbln::kMaxV2VMultiCopies) {
     return false;
   }

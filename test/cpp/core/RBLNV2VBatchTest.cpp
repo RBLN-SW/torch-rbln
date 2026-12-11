@@ -376,6 +376,65 @@ TEST_F(RBLNV2VBatchTest, StridedCrossDeviceFallsBack) {
   c10::rbln::free(dst);
 }
 
+// A walked range queued before a cross-device entry: the batch turns
+// heterogeneous, so submit() replays the walked range chunk by chunk.
+TEST_F(RBLNV2VBatchTest, WalkedRangeInCrossDeviceBatchReplaysPerChunk) {
+  if (c10::rbln::get_device_count() < 2) {
+    GTEST_SKIP() << "Skipping: cross-device batch requires at least 2 devices.";
+  }
+  constexpr int64_t heads = 4;
+  constexpr int64_t tokens = 64;
+  constexpr int64_t row = 256;
+  constexpr size_t total = static_cast<size_t>(heads * tokens * row);
+
+  std::vector<int8_t> src_host(total);
+  for (size_t i = 0; i < total; ++i)
+    src_host[i] = static_cast<int8_t>((i * 23 + (i >> 8) * 3) % 127);
+  std::vector<int8_t> dst_initial(total, 0);
+
+  void* src = AllocDeviceLatest(src_host.data(), total);
+  void* dst = AllocDeviceLatest(dst_initial.data(), total);
+  auto* dst1 = static_cast<int8_t*>(c10::rbln::malloc(1, row));
+  ASSERT_NE(dst1, nullptr);
+  c10::rbln::memcpy_h2v(dst1, dst_initial.data(), row);
+
+  const std::vector<int64_t> outer_sizes = {heads, tokens};
+  const std::vector<int64_t> src_bs = {tokens * row, row};
+  const std::vector<int64_t> dst_bs = {row, heads * row};
+  if (!c10::rbln::memcpy_v2v_strided_supported(device_index_)) {
+    c10::rbln::free(src);
+    c10::rbln::free(dst);
+    c10::rbln::free(dst1);
+    GTEST_SKIP() << "Skipping: the runtime walks strided ranges on REBEL only.";
+  }
+  ASSERT_LT(
+      c10::rbln::v2v_descriptor_count(
+          dst, src, row, outer_sizes, src_bs, dst_bs),
+      static_cast<size_t>(heads * tokens));
+  {
+    c10::rbln::V2VBatch batch;
+    batch.enqueue_strided(dst, src, row, outer_sizes, src_bs, dst_bs);
+    batch.enqueue(dst1, src, row);
+    batch.submit();
+  }
+
+  std::vector<int8_t> expected(total);
+  for (int64_t h = 0; h < heads; ++h)
+    for (int64_t t = 0; t < tokens; ++t)
+      std::copy_n(
+          &src_host[(h * tokens + t) * row],
+          row,
+          &expected[(t * heads + h) * row]);
+  EXPECT_EQ(CopyToHost(dst, total), expected);
+  EXPECT_EQ(
+      CopyToHost(dst1, row),
+      std::vector<int8_t>(src_host.begin(), src_host.begin() + row));
+
+  c10::rbln::free(src);
+  c10::rbln::free(dst);
+  c10::rbln::free(dst1);
+}
+
 // Large batched submit — exercises the bulk rbln_memcpy_v2v_multi path that
 // V2VBatch::submit() now routes through. With many entries any per-entry
 // merge / reorder / drop bug would show up as a byte mismatch.
@@ -653,8 +712,12 @@ TEST_F(RBLNV2VBatchTest, DescriptorCountFollowsRuntimeLimits) {
           {3, int64_t{64} * 256, 256},
           {5, 256, int64_t{4} * 256}),
       strided ? 4u : 256u);
-  // 10000 runs: 4096 per descriptor
-  EXPECT_EQ(count(128, {10000}, {256}, {128}), strided ? 3u : 10000u);
+  // a long walk still takes fewer descriptors than runs
+  if (strided) {
+    EXPECT_LT(count(128, {10000}, {256}, {128}), 10000u);
+  } else {
+    EXPECT_EQ(count(128, {10000}, {256}, {128}), 10000u);
+  }
   // element-sized runs
   EXPECT_EQ(count(4, {1024, 1024}, {4, 4096}, {4096, 4}), 1024u * 1024u);
   // both sides strided

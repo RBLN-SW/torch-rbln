@@ -27,10 +27,10 @@ struct V2VAllocOffsets {
  * enqueue_strided() record copy requests; submit() flushes them through
  * rbln_memcpy_v2v_strided_nd (ranges the runtime walks as strided descriptors)
  * and rbln_memcpy_v2v_multi (flat entries, in calls of at most
- * ::rbln::kMaxV2VMultiCopies, the most one call dispatches on the device) when
- * every entry shares one device, or falls back to per-entry memcpy_v2v (which
- * host-bounces cross-device entries). The path is decided from bookkeeping kept
- * at enqueue time, so submit() is O(N) with no extra lookups.
+ * ::rbln::kMaxV2VMultiCopies) when every entry shares one device, or falls back
+ * to per-entry memcpy_v2v (which host-bounces cross-device entries). The path
+ * is decided from bookkeeping kept at enqueue time, so submit() is O(N) with no
+ * extra lookups.
  *
  * Lifetime: callers must invoke submit() on success. The destructor never
  * issues backend calls (a rejection during unwind would terminate the process);
@@ -108,7 +108,7 @@ class C10_RBLN_API V2VBatch {
  * (v2v_strided_nd_descriptor_count), else one per outer index.
  */
 C10_RBLN_API size_t v2v_descriptor_count(
-    void* dst,
+    const void* dst,
     const void* src,
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
