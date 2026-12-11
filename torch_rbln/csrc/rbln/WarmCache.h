@@ -42,6 +42,7 @@
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include <rebel/runtime/api/rbln_exec_api.h>
 
@@ -127,7 +128,8 @@ struct ScalarValue {
 struct CacheKey {
   const char* schema_name_intern{nullptr};
   c10::SmallVector<TensorProfile, 4> inputs;
-  c10::SmallVector<ScalarValue, 4> scalars;
+  // A wrapped scalar can occupy either tensor slot in the same schema.
+  c10::SmallVector<std::pair<std::size_t, ScalarValue>, 4> scalars;
 
   bool operator==(const CacheKey& o) const noexcept {
     return schema_name_intern == o.schema_name_intern && inputs == o.inputs &&

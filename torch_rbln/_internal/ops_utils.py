@@ -243,14 +243,10 @@ def extract_warm_cache_key(*args, **kwargs):
     # compile_rbln_cached would reuse the first compiled callable across all
     # shapes and the warm-cache install path would only ever fire once.
     #
-    # Non-tensor arguments (``tensor + 1``, ``alpha=2``, ``rounding_mode="trunc"``)
-    # are compiled into the graph as constants, so ``a + 1`` and ``a + 2`` are
-    # different programs and need distinct entries. With one shared entry the
-    # second value runs as a Dynamo recompile inside the callable the first value
-    # created; the rebel backend then appends its runtime to that first call's
-    # ``_runtime_holder``, the current call's holder stays empty, and
-    # ``_install_warm_cache_pending`` never fires for the second value. The C++
-    # warm-cache key already separates scalar values; this keeps the two aligned.
+    # Non-tensor arguments are graph constants. Both cache keys must distinguish
+    # their values and argument positions: a C++ miss can install the runtime
+    # selected by this Python key. For example, x - 3 and 3 - x need different
+    # runtimes even though both have the same scalar value.
     #
     # ``compile_and_run_view_aware`` drives the cached runtime without going
     # through the compiled callable, so the key has to separate everything the
@@ -269,7 +265,7 @@ def extract_warm_cache_key(*args, **kwargs):
         if device_id is None and tensor.device.type == "rbln":
             device_id = tensor.device.index
         profiles.append((tuple(tensor.shape), str(tensor.dtype)))
-    scalars = tuple(_scalar_key_part(v) for v in args if not isinstance(v, torch.Tensor)) + tuple(
+    scalars = tuple((i, _scalar_key_part(v)) for i, v in enumerate(args) if not isinstance(v, torch.Tensor)) + tuple(
         (k, _scalar_key_part(v)) for k, v in kwargs.items() if not isinstance(v, torch.Tensor)
     )
     # Dynamo folds a tensor passed twice into one graph input, so ``add(a, a)``
