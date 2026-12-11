@@ -64,7 +64,7 @@ steps:
     if: >-
       build.branch == "main" && "${CRCR_NIGHTLY_ENABLED:-false}" == "true"
     command: |
-      uv run --no-project --no-config python \
+      uv run --no-project --no-config --with defusedxml==0.7.1 python \
         .buildkite/scripts/dispatch-nightly-crcr.py
     agents:
       queue: ${TORCH_RBLN_QUEUE_DEFAULT?}

@@ -152,10 +152,10 @@ the build step and leave the previous binary in place while reporting success;
 grepping the built artifact for a string only your change introduces is the
 cheap check.
 
-`lintrunner -m <base>` lints against a merge base; use `origin/main`, which is
-what CI does too. It covers every file the PR touches, not the ones you edited
-this session — that difference is what gets a PR rejected by CI for a file you
-never opened.
+`lintrunner -m <base>` lints against a merge base; use the PR's base branch,
+`origin/main` unless it targets a release branch, which is what CI does too. It
+covers every file the PR touches, not the ones you edited this session — that
+difference is what gets a PR rejected by CI for a file you never opened.
 
 ## Evidence
 
@@ -489,9 +489,11 @@ does — a check that only runs under a condition is not "the index is
 range-checked". Fill in **Affected Modules** and **How to Test**, link the
 issue, and name the layer you changed.
 
-- Every branch comes from `main` and targets `main`, hotfixes included. Tags are
-  cut on `main`, and everything is squash-merged (`docs/RELEASE_PROCESS.md`,
-  `docs/CONTRIBUTING.md`).
+- Every branch comes from `main` and targets `main`. A change a release needs
+  also goes to its `release-vX.Y.Z` branch through a pull request of its own,
+  hotfixes included. Alpha tags are cut on `main`, release candidate and final
+  tags on the release branch, and everything is squash-merged
+  (`docs/RELEASE_PROCESS.md`, `docs/CONTRIBUTING.md`).
 - A fix for a regression the feature itself introduced belongs in the
   **same PR**. Split it out and whichever lands first puts mainline in the
   regressed state.

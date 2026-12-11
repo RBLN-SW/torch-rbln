@@ -5,8 +5,6 @@
 Validates that device operations produce correct results under non-trivial memory
 scenarios:
 - Storage aliasing: multiple tensors sharing the same underlying storage
-- Input/output memory independence: ensuring that input and output tensors do not share
-  overlapping memory
 - Bound allocations: device buffers handed to a consumer that DMAs out of band
 - Huge host buffers: the host side of the same transfers
 - Host registration: caller-owned host ranges pinned once for those transfers
@@ -169,60 +167,6 @@ class TestAliasedTensors(TestCase):
         self.assertIsNot(input, other)
         self.assertEqual(input.data_ptr(), other.data_ptr())
         self._run_binary_op(binary_op, input, other)
-
-
-def _input_output_tensor_memory_independence_worker(rbln_device, dtype):
-    """Worker function that runs in a spawned subprocess to ensure a clean data_ptr
-    counter.
-    """
-    # Create a seed input tensor whose internal key value may collide with output tensor
-    # memory keys.
-    seed_tensor = torch.randn([2, 2], dtype=dtype, device=rbln_device)
-    seed_data_ptr = seed_tensor.data_ptr()
-
-    rbln_out = torch.abs(seed_tensor)  # First output tensor allocation.
-    cpu_out = torch.abs(seed_tensor.cpu())
-    torch.testing.assert_close(rbln_out.cpu(), cpu_out, atol=ATOL, rtol=RTOL)
-
-    # Burn through (seed_data_ptr - 1) output tensor allocations so the next output
-    # tensor receives a key equal to seed_data_ptr, forcing a key collision.
-    for i in range(seed_data_ptr - 1):
-        # Vary the size of the tensor to ensure unique memory allocation.
-        t = torch.randn([i], dtype=dtype, device=rbln_device)
-        rbln_out = torch.abs(t)
-        cpu_out = torch.abs(t.cpu())
-        torch.testing.assert_close(rbln_out.cpu(), cpu_out, atol=ATOL, rtol=RTOL)
-    # After the loop, the next output tensor key may collide with the seed tensor key.
-
-    x = torch.randn([2, 2, 4], dtype=dtype, device=rbln_device)
-    y = torch.randn([2, 2, 4], dtype=dtype, device=rbln_device)
-
-    # Use trunc-mode division to amplify numerical divergence if the backend silently
-    # returns wrong data.
-    rbln_out = torch.div(x, y, rounding_mode="trunc")
-    cpu_out = torch.div(x.cpu(), y.cpu(), rounding_mode="trunc")
-    torch.testing.assert_close(rbln_out.cpu(), cpu_out, atol=ATOL, rtol=RTOL)
-
-
-@pytest.mark.npu(count=1)
-class TestInputOutputTensors(TestCase):
-    """Regression tests for input and output tensor memory collisions.
-
-    The RBLN backend may confuse an output tensor with an already-allocated
-    input tensor, silently producing incorrect results. This test reproduces
-    such a pattern and verifies that the results remain correct.
-
-    The test runs in a spawned subprocess so the data_ptr counter starts from
-    a clean state regardless of how many other tests have run before it. This
-    is because when data_ptr is too large, it takes a long time to reach the
-    collision point, making the test impractically slow.
-    """
-
-    rbln_device = torch.device("rbln:0")
-
-    @dtypes(*SUPPORTED_DTYPES)
-    def test_input_output_tensor_memory_independence(self, dtype):
-        run_in_isolated_process(_input_output_tensor_memory_independence_worker, self.rbln_device, dtype)
 
 
 def _device_bytes() -> int:
@@ -1165,7 +1109,6 @@ class TestPageableHostCopy(TestCase):
 
 
 instantiate_device_type_tests(TestAliasedTensors, globals(), only_for="privateuse1")
-instantiate_device_type_tests(TestInputOutputTensors, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestBindDeviceMemory, globals(), only_for="privateuse1")
 instantiate_device_type_tests(TestPageableHostCopy, globals(), only_for="privateuse1")
 

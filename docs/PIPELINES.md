@@ -111,7 +111,12 @@ The release pipeline tags the build's commit, which can be on any branch.
 The pipeline does the following:
 
 1. Tags the commit and creates a GitHub Release for a final release or a
-   post-release.
+   post-release. An `a0` tag, such as `v0.13.0a0`, also tags the commit with
+   the `.dev0` tag of the same version, such as `v0.13.0.dev0`, from which the
+   development builds that follow count. When the build releases wheels, it
+   triggers another release build for the `.dev0` tag on the same commit, which
+   releases the `.dev0` wheels. The `a0` wheels build only after that build
+   passes.
 2. Builds the `Release` wheels that release checks build.
 3. Publishes the wheels to the `rbln-internal` index and promotes them to the
    `rbln-nightly` index, without testing them.
@@ -172,7 +177,11 @@ is off by default. The reporting step uses the `GIT_PAT` secret, which needs
 `CRCR_NIGHTLY_ENABLED=true` in the nightly pipeline's upload step environment.
 
 The report uses the PyTorch commit recorded in the selected wheel. It includes
-wheel build failures when that commit is available. Without a verified commit,
+wheel build failures when that commit is available. With reporting enabled, the
+test steps also write JUnit reports, and the report carries their passed,
+failed, and skipped counts. It omits the counts when a test step has no complete
+JUnit reports. The dashboard links to the GitHub workflow run, which shows the
+same counts. The test logs stay in Obedients. Without a verified commit,
 the report step sends no result and fails. The report step also waits for the
 GitHub workflow that sends the result and fails if that workflow does not
 succeed. A reporting error fails the nightly build even when the build and tests

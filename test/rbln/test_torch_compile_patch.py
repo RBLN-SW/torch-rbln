@@ -11,7 +11,12 @@ from torch._dynamo.backends.registry import lookup_backend
 from torch.testing._internal.common_utils import run_tests, TestCase
 
 from torch_rbln._internal import monkey_patches, warm_cache
-from torch_rbln._internal.compile_cache import clear_rbln_compile_cache, compile_rbln_cached
+from torch_rbln._internal.compile_cache import (
+    clear_rbln_compile_cache,
+    compile_rbln_cached,
+    compile_rbln_cached_entry,
+    register_compiled_op_alias,
+)
 from torch_rbln._internal.monkey_patches import patch_torch_compile, remove_all_patches
 from torch_rbln._internal.ops_utils import extract_device_id_from_inputs
 from torch_rbln._internal.torch_compile_patch_helpers import (
@@ -1093,6 +1098,18 @@ class TestTorchCompileMonkeyPatch(TestCase):
         self.assertIs(first, compiled_a)
         self.assertIs(second, compiled_b)
         self.assertEqual(mock_compile.call_count, 2)
+
+    def test_compiled_op_alias_preserves_existing_entries_and_eviction(self):
+        model = Mock()
+        with patch("torch_rbln._internal.compile_cache.torch.compile"):
+            flat = compile_rbln_cached_entry(model, device_cache_key="flat")
+            placed = compile_rbln_cached_entry(model, device_cache_key="placed")
+            register_compiled_op_alias(flat, model, options=None, device_cache_key="placed")
+            self.assertIs(compile_rbln_cached_entry(model, device_cache_key="placed"), placed)
+
+            clear_rbln_compile_cache()
+            register_compiled_op_alias(flat, model, options=None, device_cache_key="placed")
+            self.assertIsNot(compile_rbln_cached_entry(model, device_cache_key="placed"), flat)
 
     def test_compile_rbln_cached_recompiles_after_dynamo_reset(self):
         """torch._dynamo.reset should also clear the RBLN eager compile cache."""

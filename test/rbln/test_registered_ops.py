@@ -657,6 +657,18 @@ class TestRegisteredPythonOps(TestCase):
         self.assertEqual(result.dtype, expected.dtype)
 
     @dtypes(*SUPPORTED_DTYPES)
+    def test_empty_reduction(self, dtype):
+        """Empty mean gives NaN, as on the CPU"""
+        x = torch.empty((0, 64), dtype=dtype, device=self.rbln_device)
+        for kwargs in ({}, {"dim": 0}, {"dim": [0], "keepdim": True}):
+            result = torch.mean(x, **kwargs)
+            expected = torch.mean(x.cpu(), **kwargs)
+            self.assertEqual(result.device, self.rbln_device)
+            self.assertEqual(result.cpu(), expected, equal_nan=True)
+        with self.assertRaises(IndexError):
+            torch.mean(x, dim=2)
+
+    @dtypes(*SUPPORTED_DTYPES)
     @parametrize("n,m,p", [(10, 20, 30), (5, 10, 15), (1, 10, 1)])
     def test_mm(self, dtype, n, m, p):
         """Test mm op with various matrix sizes
@@ -784,6 +796,47 @@ class TestRegisteredPythonOps(TestCase):
         x = torch.randn(shape, dtype=dtype, device=self.rbln_device).abs() + 0.1
         result = torch.rsqrt(x)
         expected = torch.rsqrt(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    @parametrize("op", [torch.tanh, torch.relu], name_fn=lambda op: op.__name__)
+    def test_unary(self, dtype, shape, op):
+        """Test tanh and relu with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        fallbacks_before = _C._dispatch_fallback_by_op()
+        result = op(x)
+        self.assertEqual(_C._dispatch_fallback_by_op(), fallbacks_before)
+        expected = op(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    def test_sqrt(self, dtype, shape):
+        """Test sqrt op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device).abs() + 0.1
+        fallbacks_before = _C._dispatch_fallback_by_op()
+        result = torch.sqrt(x)
+        self.assertEqual(_C._dispatch_fallback_by_op(), fallbacks_before)
+        expected = torch.sqrt(x.cpu())
+        self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
+        self.assertEqual(result.device, self.rbln_device)
+        self.assertEqual(result.dtype, expected.dtype)
+
+    @dtypes(*SUPPORTED_DTYPES)
+    @parametrize("shape", TEST_SHAPES_SUBSET)
+    @parametrize("approximate", ["none", "tanh"])
+    def test_gelu(self, dtype, shape, approximate):
+        """Test gelu op with various shapes"""
+        x = torch.randn(shape, dtype=dtype, device=self.rbln_device)
+        fallbacks_before = _C._dispatch_fallback_by_op()
+        result = torch.nn.functional.gelu(x, approximate=approximate)
+        self.assertEqual(_C._dispatch_fallback_by_op(), fallbacks_before)
+        expected = torch.nn.functional.gelu(x.cpu(), approximate=approximate)
         self.assertEqual(result.cpu(), expected.cpu(), atol=ATOL, rtol=RTOL)
         self.assertEqual(result.device, self.rbln_device)
         self.assertEqual(result.dtype, expected.dtype)

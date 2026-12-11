@@ -34,14 +34,14 @@ class GeneralTemplates:
         """Templates for empty tensor handling."""
 
         @staticmethod
-        def reduction() -> str:
+        def reduction(root_name: str) -> str:
             """Generate empty tensor handling for reduction operations."""
-            return """    if tensor_args and all(a.numel() == 0 for a in tensor_args):   # for handling empty tensor
+            return f"""    if tensor_args and all(a.numel() == 0 for a in tensor_args):   # for handling empty tensor
         # Extract dim from args[1] if not in kwargs
         dim = kwargs.get("dim", args[1] if len(args) > 1 else None)
         # Extract keepdim from args[2] if not in kwargs
         keepdim = kwargs.get("keepdim", args[2] if len(args) > 2 else False)
-        return handle_empty_reduction(tensor_args[0], dim, keepdim=keepdim)
+        return handle_empty_reduction(torch.{root_name}, tensor_args[0], dim, keepdim=keepdim)
 """
 
         @staticmethod

@@ -12,6 +12,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+# The nightly reporting step installs this dependency in its own environment.
+from defusedxml.ElementTree import parse  # pyrefly: ignore[missing-import]
+
 
 log = logging.getLogger(__name__)
 
@@ -21,27 +24,49 @@ POLL_INTERVAL_SECONDS = 10
 RUN_TIMEOUT_SECONDS = 600
 
 
-def nightly_conclusion(wheel_step: str, test_build: str) -> str:
+def nightly_conclusion(wheel_step: str, test_steps: list[str]) -> str:
     steps = [
         "upload-wheel-build-steps-x86_64-Release",
         wheel_step,
         "upload-python-test-steps-x86_64-Release-RBLN-CR13",
-        f"run-python-tests-{test_build}-RBLN-CR13-core-0-npus",
-        f"run-python-tests-{test_build}-RBLN-CR13-core-1-npu",
-        f"run-python-tests-{test_build}-RBLN-CR13-core-2-npus",
+        *test_steps,
     ]
     for step in steps:
-        outcome = subprocess.check_output(  # noqa: S603
-            ["buildkite-agent", "step", "get", "outcome", "--step", step],  # noqa: S607
+        # Obedients has no "outcome" step attribute, so read the job state.
+        state = subprocess.check_output(  # noqa: S603
+            ["buildkite-agent", "step", "get", "state", "--step", step],  # noqa: S607
             text=True,
         ).strip()
-        if outcome in {"hard_failed", "soft_failed", "errored"}:
-            log.info("Nightly step %s finished with %s.", step, outcome)
+        log.info("Nightly step %s is %s.", step, state)
+        if state in {"failed", "timed_out"}:
             return "failure"
-        if outcome != "passed":
-            msg = f"Unexpected outcome {outcome!r} for nightly step {step}."
+        if state != "passed":
+            msg = f"Unexpected state {state!r} for nightly step {step}."
             raise SystemExit(msg)
     return "success"
+
+
+def nightly_test_results(test_steps: list[str]) -> dict[str, int] | None:
+    counts = dict.fromkeys(("tests", "failures", "errors", "skipped"), 0)
+    download = ["buildkite-agent", "artifact", "download", "test-reports/junit-*.xml"]
+    with tempfile.TemporaryDirectory() as directory:
+        for step in test_steps:
+            destination = Path(directory) / step
+            destination.mkdir()
+            downloaded = subprocess.run([*download, str(destination), "--step", step], check=False)  # noqa: S603
+            reports = list(destination.rglob("junit-*.xml"))
+            # One report for the serial tests and one for the parallel tests.
+            if downloaded.returncode != 0 or len(reports) != 2:
+                log.warning("Nightly step %s has no complete JUnit reports; the report omits the test counts.", step)
+                return None
+            for report in reports:
+                # The test steps of this build wrote these files.
+                for suite in parse(report, forbid_dtd=True).iter("testsuite"):
+                    for name in counts:
+                        counts[name] += int(suite.get(name, "0"))
+    failed = counts["failures"] + counts["errors"]
+    passed = counts["tests"] - failed - counts["skipped"]
+    return {"passed": passed, "failed": failed, "skipped": counts["skipped"], "total": counts["tests"]}
 
 
 def github(token: str, method: str, path: str, payload: dict | None = None) -> dict:
@@ -76,7 +101,8 @@ def wait_for_run(token: str, run_id: int, run_url: str) -> str:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    test_build = f"py{os.environ['TORCH_RBLN_PYTHON_VERSION']}-x86_64-Release"
+    python_version = os.environ["TORCH_RBLN_PYTHON_VERSION"]
+    test_build = f"py{python_version}-x86_64-Release"
     wheel_step = f"build-wheel-{test_build}-nightly-torch"
     # The agent omits artifacts from earlier attempts of a retried job.
     with tempfile.TemporaryDirectory() as directory:
@@ -88,7 +114,14 @@ def main() -> None:
     if not re.fullmatch(r"[0-9a-f]{40}", torch_sha):
         msg = "The nightly wheel job did not provide a valid PyTorch commit SHA."
         raise SystemExit(msg)
-    conclusion = nightly_conclusion(wheel_step, test_build)
+    test_steps = [f"run-python-tests-{test_build}-RBLN-CR13-core-{npus}" for npus in ("0-npus", "1-npu", "2-npus")]
+    conclusion = nightly_conclusion(wheel_step, test_steps)
+    # The HUD column and part of the row key; a new name starts a new column.
+    job_name = f"linux-x86_64-py{python_version}-rbln-cr13 / test (core)"
+    inputs = {"pytorch-sha": torch_sha, "conclusion": conclusion, "job-name": job_name}
+    test_results = nightly_test_results(test_steps)
+    if test_results is not None:
+        inputs["test-results"] = json.dumps(test_results, separators=(",", ":"))
     token = os.environ.get("GH_TOKEN")
     if not token:
         msg = "The nightly reporting job requires GH_TOKEN with Actions write permission."
@@ -99,12 +132,12 @@ def main() -> None:
         "workflows/report-nightly-crcr.yml/dispatches",
         {
             "ref": "main",
-            "inputs": {"pytorch-sha": torch_sha, "conclusion": conclusion},
+            "inputs": inputs,
             "return_run_details": True,
         },
     )
     run_url = dispatch["html_url"]
-    log.info("Dispatched the nightly CRCR report for PyTorch %s (%s): %s", torch_sha, conclusion, run_url)
+    log.info("Dispatched the nightly CRCR report %s: %s", inputs, run_url)
     run_conclusion = wait_for_run(token, dispatch["workflow_run_id"], run_url)
     if run_conclusion != "success":
         msg = f"The nightly report workflow {run_url} finished with {run_conclusion}."
