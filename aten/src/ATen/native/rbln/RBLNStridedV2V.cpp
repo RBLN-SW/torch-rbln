@@ -153,8 +153,7 @@ void strided_v2v_copy(
       desc.inner_block_bytes,
       c10::IntArrayRef(desc.outer_sizes),
       c10::IntArrayRef(desc.src_byte_strides),
-      c10::IntArrayRef(desc.dst_byte_strides),
-      alloc_offsets(dst, src));
+      c10::IntArrayRef(desc.dst_byte_strides));
 }
 
 namespace {
@@ -177,15 +176,13 @@ bool strided_v2v_stays_on_device(const at::Tensor& dst, const at::Tensor& src) {
     return true;
   }
   const auto desc = describe_strided_v2v(dst, src);
-  const auto offsets = alloc_offsets(dst, src);
   const size_t count = c10::rbln::v2v_descriptor_count(
       dst.data_ptr(),
       src.data_ptr(),
       desc.inner_block_bytes,
       c10::IntArrayRef(desc.outer_sizes),
       c10::IntArrayRef(desc.src_byte_strides),
-      c10::IntArrayRef(desc.dst_byte_strides),
-      offsets);
+      c10::IntArrayRef(desc.dst_byte_strides));
   // V2VBatch::submit would split past this cap, but where that stops beating
   // the bounce is unmeasured.
   if (count > ::rbln::kMaxV2VMultiCopies) {
@@ -198,7 +195,7 @@ bool strided_v2v_stays_on_device(const at::Tensor& dst, const at::Tensor& src) {
           c10::IntArrayRef(desc.outer_sizes),
           c10::IntArrayRef(desc.src_byte_strides),
           c10::IntArrayRef(desc.dst_byte_strides),
-          offsets)) {
+          alloc_offsets(dst, src))) {
     return true;
   }
   const size_t dst_bytes = dst.is_contiguous()

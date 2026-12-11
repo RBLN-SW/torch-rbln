@@ -336,7 +336,7 @@ _RT_PRIMS = (
     "h2v",
     "v2h_multi",
     "h2v_multi",
-    "v2v_strided_multi",
+    "v2v_strided_nd",
 )
 
 

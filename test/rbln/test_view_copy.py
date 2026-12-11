@@ -11,7 +11,7 @@ the cap. Replaying the view inside a compiled graph moves it in one program inst
 Which route ran is observable, and it takes two counters, not one. Without the program
 the copy either round-trips the host, recorded as a bounce, or -- where the device runs
 strided copies as-is -- goes to the v2v engine, recorded as a v2v_multi or
-v2v_strided_multi call. Either separates "served" from "declined", which the result
+v2v_strided_nd call. Either separates "served" from "declined", which the result
 cannot, since the slow routes are correct too. But a served copy can still reach the
 host: below the compiler's last-dim alignment the program is lowered with its input
 on the host, and the runtime feeds it there without any bounce being recorded. So the
@@ -37,7 +37,7 @@ _ROWS, _HEADS, _BLOCK, _DIM = 2, 4, 256, 128
 _HOST_PRIMITIVES = ("v2h", "h2v")
 # Batched v2v, flat or strided. The strided engine serves these shapes without a bounce
 # where the device runs strided copies as-is.
-_V2V_ENGINE = ("v2v_multi", "v2v_strided_multi")
+_V2V_ENGINE = ("v2v_multi", "v2v_strided_nd")
 
 
 def _bounces(report: dict) -> int:

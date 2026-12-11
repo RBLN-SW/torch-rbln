@@ -607,31 +607,41 @@ struct C10_RBLN_API V2VCopyOp {
 C10_RBLN_API void memcpy_v2v_multi(const std::vector<V2VCopyOp>& copies);
 
 /**
- * @brief One strided device-to-device copy: `count` chunks of `chunk_bytes`,
- *        chunk i reading src + i * src_stride and writing dst + i * dst_stride.
+ * @brief One N-d strided device-to-device copy: one `chunk_bytes` block per
+ *        index of `sizes`, at dst/src + sum(index[d] * dst/src_strides[d]).
+ *        `sizes`, `src_strides` and `dst_strides` have the same length.
  */
-struct C10_RBLN_API V2VStridedCopyOp {
+struct C10_RBLN_API V2VStridedNdCopyOp {
   void* dst;
   const void* src;
   size_t chunk_bytes;
-  size_t count;
-  int64_t src_stride;
-  int64_t dst_stride;
+  std::vector<int64_t> sizes;
+  std::vector<int64_t> src_strides;
+  std::vector<int64_t> dst_strides;
 };
 
 /**
- * @brief Batched strided device-to-device copy through
- * rbln_memcpy_v2v_strided_multi.
+ * @brief Batched N-d strided device-to-device copy through
+ * rbln_memcpy_v2v_strided_nd. The runtime picks the dim each descriptor walks
+ * and splits at its own limits.
  *
  * Same caller contract as memcpy_v2v_multi. Strides must be non-negative.
  */
-C10_RBLN_API void memcpy_v2v_strided_multi(
-    const std::vector<V2VStridedCopyOp>& copies);
+C10_RBLN_API void memcpy_v2v_strided_nd(
+    const std::vector<V2VStridedNdCopyOp>& copies);
 
 /**
- * @brief Whether the device runs memcpy_v2v_strided_multi copies as-is. Where
- * it does not, the runtime expands each copy into chunks, so callers keep
- *        expanding (and gating on chunk count) themselves.
+ * @brief Device descriptors memcpy_v2v_strided_nd plans for `copy`
+ * (rbln_v2v_strided_nd_descriptor_count): strided descriptors when the runtime
+ * can walk a dim, else one per chunk. nullopt when the runtime rejects the
+ * copy; the reason goes to the debug log.
+ */
+C10_RBLN_API std::optional<size_t> v2v_strided_nd_descriptor_count(
+    const V2VStridedNdCopyOp& copy);
+
+/**
+ * @brief Whether the device runs strided v2v descriptors (REBEL). copy_ keeps
+ * its unaligned-run bounce cap to these devices, where it was measured.
  */
 C10_RBLN_API bool memcpy_v2v_strided_supported(c10::DeviceIndex device);
 
@@ -946,7 +956,7 @@ C10_RBLN_API uint64_t release_offload_temp_storage();
  * region flips it on for its duration. ``rt_timing_get`` fills
  * ``2 * kRtTimingN`` uint64 slots as ``[ns, calls]`` per primitive (order
  * matches the internal RtIdx enum: v2v, v2v_multi, borrow, acquire, return,
- * v2h, h2v, v2h_multi, h2v_multi, v2v_strided_multi). New primitives are
+ * v2h, h2v, v2h_multi, h2v_multi, v2v_strided_nd). New primitives are
  * appended so existing slot indices stay put.
  */
 constexpr std::size_t kRtTimingN = 10;

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -19,107 +20,100 @@ namespace {
 constexpr auto kAnchor = detail::DeviceAnchor::kBothEnds;
 constexpr const char* kWho = "V2VBatch";
 
-// The runtime's per-descriptor limits (rbln_memcpy_v2v_strided_multi in
-// rbln_runtime_api.h, PlanStridedDeviceCopy). A copy it cannot run as
-// descriptors falls back to flat rows, or to a host copy past 1024 rows, so
-// plan_strided keeps those here.
+// DMA alignment of the runtime's strided descriptors; see
+// v2v_descriptors_aligned.
 constexpr int64_t kStridedAlign = 128;
-constexpr int64_t kChunksPerStridedDescriptor = 4096;
-constexpr int64_t kMaxStridedStride = int64_t{1} << 32;
 
-struct StridedPlan {
-  size_t k; // outer dim forwarded as the descriptor's chunk walk
-  int64_t plane_count; // product of the other outer dims
-};
-
-std::optional<StridedPlan> plan_strided(
-    const void* dst,
+// The N-d description of a strided range, or nullopt for one the flat path
+// must validate or expand (empty, non-positive size, negative stride).
+std::optional<V2VStridedNdCopyOp> strided_nd_op(
+    void* dst,
     const void* src,
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
     c10::IntArrayRef src_byte_strides,
-    c10::IntArrayRef dst_byte_strides,
-    std::optional<V2VAllocOffsets> alloc_offsets) {
-  const auto chunk = static_cast<int64_t>(inner_block_bytes);
-  if (outer_sizes.empty() || dst == nullptr || src == nullptr || chunk <= 0 ||
-      !v2v_descriptors_aligned(
-          inner_block_bytes,
-          outer_sizes,
-          src_byte_strides,
-          dst_byte_strides,
-          alloc_offsets)) {
+    c10::IntArrayRef dst_byte_strides) {
+  if (outer_sizes.empty() || dst == nullptr || src == nullptr ||
+      inner_block_bytes == 0 || outer_sizes.size() != src_byte_strides.size() ||
+      outer_sizes.size() != dst_byte_strides.size()) {
     return std::nullopt;
   }
   for (size_t d = 0; d < outer_sizes.size(); ++d) {
-    if (outer_sizes[d] <= 0) {
-      return std::nullopt;
-    }
-    if (outer_sizes[d] > 1 &&
-        (src_byte_strides[d] < 0 || dst_byte_strides[d] < 0)) {
+    if (outer_sizes[d] <= 0 || src_byte_strides[d] < 0 ||
+        dst_byte_strides[d] < 0) {
       return std::nullopt;
     }
   }
-  int64_t total = 1;
-  for (int64_t n : outer_sizes) {
-    total *= n;
+  return V2VStridedNdCopyOp{
+      .dst = dst,
+      .src = src,
+      .chunk_bytes = inner_block_bytes,
+      .sizes = outer_sizes.vec(),
+      .src_strides = src_byte_strides.vec(),
+      .dst_strides = dst_byte_strides.vec()};
+}
+
+size_t chunk_count(c10::IntArrayRef outer_sizes) {
+  int64_t n = 1;
+  for (const int64_t s : outer_sizes) {
+    n *= s;
   }
-  // Walk the valid dim with the fewest descriptors (innermost on a tie), so a
-  // head-major -> token-major copy is one descriptor per head, not per token.
-  std::optional<StridedPlan> best;
-  int64_t best_cost = 0;
-  for (size_t d = 0; d < outer_sizes.size(); ++d) {
-    const int64_t n = outer_sizes[d];
-    const int64_t s = src_byte_strides[d];
-    const int64_t t = dst_byte_strides[d];
-    // With both sides strided the runtime pays one descriptor per chunk, no
-    // fewer than flat entries.
-    if (n < 2 || s < chunk || t < chunk || s >= kMaxStridedStride ||
-        t >= kMaxStridedStride || (s != chunk && t != chunk)) {
-      continue;
-    }
-    const int64_t planes = total / n;
-    const int64_t cost = planes *
-        ((n + kChunksPerStridedDescriptor - 1) / kChunksPerStridedDescriptor);
-    if (!best || cost <= best_cost) {
-      best = StridedPlan{.k = d, .plane_count = planes};
-      best_cost = cost;
-    }
-  }
-  if (!best || !memcpy_v2v_strided_supported(get_torch_device_id(src))) {
+  return static_cast<size_t>(std::max<int64_t>(n, 0));
+}
+
+// Descriptors the runtime plans for `op` when it walks a dim, nullopt when it
+// would copy chunk by chunk. A walk always needs fewer descriptors than chunks.
+std::optional<size_t> walked_descriptors(const V2VStridedNdCopyOp& op) {
+  const size_t chunks = chunk_count(op.sizes);
+  if (chunks < 2) {
     return std::nullopt;
   }
-  return best;
+  const auto count = v2v_strided_nd_descriptor_count(op);
+  if (!count || *count >= chunks) {
+    return std::nullopt;
+  }
+  return count;
+}
+
+void for_each_chunk(
+    const V2VStridedNdCopyOp& op,
+    const std::function<void(void*, const void*)>& fn) {
+  std::vector<int64_t> idx(op.sizes.size(), 0);
+  const size_t chunks = chunk_count(op.sizes);
+  for (size_t i = 0; i < chunks; ++i) {
+    int64_t src_off = 0;
+    int64_t dst_off = 0;
+    for (size_t d = 0; d < idx.size(); ++d) {
+      src_off += idx[d] * op.src_strides[d];
+      dst_off += idx[d] * op.dst_strides[d];
+    }
+    fn(static_cast<uint8_t*>(op.dst) + dst_off,
+       static_cast<const uint8_t*>(op.src) + src_off);
+    detail::advance_index(idx, op.sizes);
+  }
 }
 } // namespace
 
 size_t v2v_descriptor_count(
-    const void* dst,
+    void* dst,
     const void* src,
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
     c10::IntArrayRef src_byte_strides,
-    c10::IntArrayRef dst_byte_strides,
-    std::optional<V2VAllocOffsets> alloc_offsets) {
-  const auto plan = plan_strided(
+    c10::IntArrayRef dst_byte_strides) {
+  const auto op = strided_nd_op(
       dst,
       src,
       inner_block_bytes,
       outer_sizes,
       src_byte_strides,
-      dst_byte_strides,
-      alloc_offsets);
-  if (plan) {
-    const int64_t count = outer_sizes[plan->k];
-    return static_cast<size_t>(
-        plan->plane_count *
-        ((count + kChunksPerStridedDescriptor - 1) /
-         kChunksPerStridedDescriptor));
+      dst_byte_strides);
+  if (op) {
+    if (const auto walked = walked_descriptors(*op)) {
+      return *walked;
+    }
   }
-  int64_t n = 1;
-  for (int64_t s : outer_sizes) {
-    n *= s;
-  }
-  return static_cast<size_t>(std::max<int64_t>(n, 0));
+  return chunk_count(outer_sizes);
 }
 
 bool v2v_descriptors_aligned(
@@ -147,7 +141,7 @@ bool v2v_descriptors_aligned(
 
 struct V2VBatch::Impl {
   detail::BatchState<V2VCopyOp> st;
-  std::vector<V2VStridedCopyOp> strided;
+  std::vector<V2VStridedNdCopyOp> strided;
   size_t strided_rows = 0;
 
   void reset() noexcept {
@@ -182,17 +176,15 @@ void V2VBatch::enqueue_strided(
     size_t inner_block_bytes,
     c10::IntArrayRef outer_sizes,
     c10::IntArrayRef src_byte_strides,
-    c10::IntArrayRef dst_byte_strides,
-    std::optional<V2VAllocOffsets> alloc_offsets) {
-  const auto plan = plan_strided(
+    c10::IntArrayRef dst_byte_strides) {
+  auto op = strided_nd_op(
       dst,
       src,
       inner_block_bytes,
       outer_sizes,
       src_byte_strides,
-      dst_byte_strides,
-      alloc_offsets);
-  if (!plan) {
+      dst_byte_strides);
+  if (!op || !walked_descriptors(*op)) {
     detail::enqueue_strided_impl<V2VCopyOp, kAnchor>(
         impl_->st,
         kWho,
@@ -206,45 +198,8 @@ void V2VBatch::enqueue_strided(
   }
   detail::update_homogeneity<kAnchor>(
       impl_->st.homogeneous, impl_->st.anchor, src, dst);
-
-  const size_t k = plan->k;
-  const int64_t count = outer_sizes[k];
-  const int64_t src_stride = src_byte_strides[k];
-  const int64_t dst_stride = dst_byte_strides[k];
-  std::vector<int64_t> plane_sizes, plane_src_bs, plane_dst_bs;
-  for (size_t d = 0; d < outer_sizes.size(); ++d) {
-    if (d != k) {
-      plane_sizes.push_back(outer_sizes[d]);
-      plane_src_bs.push_back(src_byte_strides[d]);
-      plane_dst_bs.push_back(dst_byte_strides[d]);
-    }
-  }
-
-  // One entry per descriptor, so submit() can split calls at the runtime's
-  // per-call descriptor cap the same way it splits flat entries.
-  auto* dst_base = static_cast<uint8_t*>(dst);
-  const auto* src_base = static_cast<const uint8_t*>(src);
-  std::vector<int64_t> idx(plane_sizes.size(), 0);
-  for (int64_t p = 0; p < plan->plane_count; ++p) {
-    int64_t src_off = 0;
-    int64_t dst_off = 0;
-    for (size_t d = 0; d < plane_sizes.size(); ++d) {
-      src_off += idx[d] * plane_src_bs[d];
-      dst_off += idx[d] * plane_dst_bs[d];
-    }
-    for (int64_t done = 0; done < count; done += kChunksPerStridedDescriptor) {
-      const int64_t n = std::min(count - done, kChunksPerStridedDescriptor);
-      impl_->strided.push_back(
-          {dst_base + dst_off + done * dst_stride,
-           src_base + src_off + done * src_stride,
-           inner_block_bytes,
-           static_cast<size_t>(n),
-           src_stride,
-           dst_stride});
-    }
-    detail::advance_index(idx, plane_sizes);
-  }
-  impl_->strided_rows += static_cast<size_t>(plan->plane_count * count);
+  impl_->strided_rows += chunk_count(outer_sizes);
+  impl_->strided.push_back(std::move(*op));
 }
 
 void V2VBatch::submit() {
@@ -258,14 +213,10 @@ void V2VBatch::submit() {
   const auto& all = impl_->st.pending;
   const auto& strided = impl_->strided;
 
-  const auto per_entry_strided = [](const V2VStridedCopyOp& s) {
-    for (size_t i = 0; i < s.count; ++i) {
-      memcpy_v2v(
-          static_cast<uint8_t*>(s.dst) + static_cast<int64_t>(i) * s.dst_stride,
-          static_cast<const uint8_t*>(s.src) +
-              static_cast<int64_t>(i) * s.src_stride,
-          s.chunk_bytes);
-    }
+  const auto per_entry_strided = [](const V2VStridedNdCopyOp& s) {
+    for_each_chunk(s, [&s](void* dst, const void* src) {
+      memcpy_v2v(dst, src, s.chunk_bytes);
+    });
   };
 
   if (!impl_->st.homogeneous) {
@@ -283,32 +234,24 @@ void V2VBatch::submit() {
     return;
   }
 
-  // Strided entries go out first, each call within the runtime's descriptor
-  // cap (one entry is one descriptor). Per-entry on rejection, for the same
-  // reason as the flat calls below.
-  for (size_t begin = 0; begin < strided.size();
-       begin += ::rbln::kMaxV2VMultiCopies) {
-    const size_t end =
-        std::min<size_t>(begin + ::rbln::kMaxV2VMultiCopies, strided.size());
+  // Strided ranges go out first in one call; the runtime splits at its own
+  // descriptor limits. Per-entry on rejection, for the same reason as the flat
+  // calls below.
+  if (!strided.empty()) {
     RBLN_LOG_DEBUG(
-        "V2VBatch::submit draining {} strided entries (batched)", end - begin);
+        "V2VBatch::submit draining {} strided ranges (batched)",
+        strided.size());
     try {
-      if (begin == 0 && end == strided.size()) {
-        memcpy_v2v_strided_multi(strided);
-      } else {
-        memcpy_v2v_strided_multi(std::vector<V2VStridedCopyOp>(
-            strided.begin() + static_cast<std::ptrdiff_t>(begin),
-            strided.begin() + static_cast<std::ptrdiff_t>(end)));
-      }
+      memcpy_v2v_strided_nd(strided);
     } catch (const c10::Error& e) {
       c10::rbln::prof::record_bounce(
           c10::rbln::prof::BounceSite::kV2VBatchToPerEntry, 0);
       RBLN_LOG_WARN(
-          "V2VBatch::submit strided path rejected ({} entries) — falling back to per-entry: {}",
-          end - begin,
+          "V2VBatch::submit strided path rejected ({} ranges) — falling back to per-entry: {}",
+          strided.size(),
           e.what_without_backtrace());
-      for (size_t i = begin; i < end; ++i) {
-        per_entry_strided(strided[i]);
+      for (const auto& s : strided) {
+        per_entry_strided(s);
       }
     }
   }
