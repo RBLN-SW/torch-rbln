@@ -215,8 +215,7 @@ class RBLNLogger final {
     logger_->log(
         spdlog::source_loc{location.file, location.line, location.function},
         level,
-        "{}",
-        message);
+        spdlog::string_view_t{message.data(), message.size()});
   }
 
   std::shared_ptr<spdlog::logger> logger_;

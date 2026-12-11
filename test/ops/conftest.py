@@ -28,6 +28,11 @@ def assert_equal_on_cpu(monkeypatch):
     def assert_equal(self, x, y, *args, **kwargs):
         if not kwargs.get("exact_device"):
             x, y = pytree.tree_map_only(torch.Tensor, lambda t: t.cpu() if t.device.type == "rbln" else t, (x, y))
+            # From torch 2.14, bfloat16 promotes to bcomplex32. The comparison needs
+            # arithmetic, and the CPU has none for bcomplex32. complex64 holds every
+            # bcomplex32 value.
+            if isinstance(x, torch.Tensor) and isinstance(y, torch.Tensor) and x.dtype == y.dtype == torch.bcomplex32:
+                x, y = x.to(torch.complex64), y.to(torch.complex64)
         return upstream(self, x, y, *args, **kwargs)
 
     monkeypatch.setattr(TestCase, "assertEqual", assert_equal)

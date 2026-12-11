@@ -543,12 +543,13 @@ wheels = [
 
 [[package]]
 name = "lintrunner"
-version = "0.12.11"
+version = "0.13.0"
 source = { registry = "https://pypi.org/simple/" }
-sdist = { url = "https://files.pythonhosted.org/packages/9a/15/d3d400a3dcbabdc2de6d7173194e11ea9d7e84d10d089f87803e7407fd6c/lintrunner-0.12.11.tar.gz", hash = "sha256:b8b5f3b8b3749b33339bd6909802813cc45cab156342d26a2953eb819fb52ded", size = 58709, upload-time = "2026-01-07T05:01:03.709Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/85/67/b3ce4c730b699110adec31738c09c758d98e9e35dabe596769b466707975/lintrunner-0.13.0.tar.gz", hash = "sha256:9309676ccdd3e2c70c25cecf63d01a2a82e124377a474c6632d62d4b903f8ad8", size = 58829, upload-time = "2026-01-24T20:51:41.074Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/06/b0/4332a78d33abdacdea065d2f0a6b4b288ce6c2ddba3b28343ebead1297e9/lintrunner-0.12.11-py3-none-manylinux_2_24_aarch64.whl", hash = "sha256:f1674bee68938510aa95e3c25299aa2a2799d09c4b3b3eaa355e887efb730122", size = 2043225, upload-time = "2026-01-07T05:00:58.764Z" },
-    { url = "https://files.pythonhosted.org/packages/85/8c/a14fca23ff875b947cba38691061316fbc3fd2fa9dc8e3d61c3ccfc6487f/lintrunner-0.12.11-py3-none-manylinux_2_24_x86_64.whl", hash = "sha256:dfb3baec7652f1ef810ee0a57e75fa58abcf8197dcc93c4047f2ed845bca33d6", size = 2161135, upload-time = "2026-01-07T05:01:00.068Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/29/eb12052be5c1e87cb11444313536b9614c5f61699a14fc6027360706d991/lintrunner-0.13.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:630120e05a095736b38102eb363cb75751f54ace0971a83879c8dba3977fe75f", size = 2045915, upload-time = "2026-01-24T20:51:32.443Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/f9/eaf228765e5711fc0e9b9de415c18b4fab5787b3781ce54ed3af75ae52a5/lintrunner-0.13.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:c0a324a8ad272e77c9179dfbf47fb1296527c9e05d6a9549478dfda40478d586", size = 2134284, upload-time = "2026-01-24T20:51:34.379Z" },
+    { url = "https://files.pythonhosted.org/packages/2f/a4/65dec91f161131255c7077a03270a498c524f2de179a6dfa5fa5aadf2ada/lintrunner-0.13.0-py3-none-manylinux_2_31_riscv64.whl", hash = "sha256:00d20d060e2d9ffc0c1edbe76a8f72dc9d28328140103730a7b53fca77c233c1", size = 2060647, upload-time = "2026-01-24T20:51:36.287Z" },
 ]
 
 [[package]]
@@ -1402,7 +1403,7 @@ wheels = [
 
 [[package]]
 name = "torch"
-version = "2.13.0+cpu"
+version = "2.14.0+cpu"
 source = { registry = "https://download.pytorch.org/whl/cpu" }
 dependencies = [
     { name = "filelock", marker = "sys_platform == 'linux'" },
@@ -1414,21 +1415,21 @@ dependencies = [
     { name = "typing-extensions", marker = "sys_platform == 'linux'" },
 ]
 wheels = [
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp311-cp311-linux_s390x.whl", hash = "sha256:6e9817dbdf5ea76789babd46e457eac5bf14ff566cf85f8addbfdff2d56601ce", upload-time = "2026-07-08T19:27:52Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:84453b69508ec79902f899c5ed9495acb9e2bbe9fda5f1d5d6f19e3c3842e1a7", upload-time = "2026-07-08T19:28:03Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:6746dbcbeb526eb61330b76b41ff1b4eb848951103a892eeb080dfa2b264667b", upload-time = "2026-07-08T19:28:16Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp312-cp312-linux_s390x.whl", hash = "sha256:ffadde149901c8afa138daa38d898264003cfcf1a3336ca5cd964b5af227d867", upload-time = "2026-07-08T19:28:41Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:6f307c2c32d764ffc6ff6893b801fad6d4752f3e67966cb8abf1843427c02604", upload-time = "2026-07-08T19:28:51Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:4ca4a9394b0c771238a4f73590fdbbc4debad85ed0fa63d026ae1b085da7d6e2", upload-time = "2026-07-08T19:29:03Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp313-cp313-linux_s390x.whl", hash = "sha256:966d020354f465672dc7dd10d3a5c6cd17d7eb48620aa1d265b48a1f78f06898", upload-time = "2026-07-08T19:29:30Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:0b8f7d0423027ae8b90c7977c627f3379f325363a08224dffad9b4b2d684a83d", upload-time = "2026-07-08T19:29:40Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:3fbf9c9d1f3c10c2d59d04aca426dee9ccc6ceb32d255c61e93acc3b4f75fae6", upload-time = "2026-07-08T19:29:54Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp314-cp314-linux_s390x.whl", hash = "sha256:dec241fef3984c0d1edadd1f58708e218d4eae881ceef7bc10cf9964d41b68b9", upload-time = "2026-07-08T19:30:20Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:ca021f9eb2f8345c83fa03e3a04587308afb8df71bd472670b3ece00df58621c", upload-time = "2026-07-08T19:30:32Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:d20fa53ee744502fa4c69818a720b05ca0d37abd055d4f6e66cae155114bc691", upload-time = "2026-07-08T19:30:45Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp314-cp314t-linux_s390x.whl", hash = "sha256:991cc14b39e751122c01f017be6448533989868731cb5eecd1006893d26787c2", upload-time = "2026-07-08T19:31:09Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:7b8d26e29bceafbdaa8d63bfe7612f23875b5af2cc07e13f809c3ed890bbe1d8", upload-time = "2026-07-08T19:31:21Z" },
-    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.13.0%2Bcpu-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:b222c15a0fc2ce207d1c1a59700b46c8fa6748df1f447ad11e5c870dde0933d9", upload-time = "2026-07-08T19:31:35Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp311-cp311-linux_s390x.whl", hash = "sha256:3fa39713d13f23563ad11636bfff76b677ab4addbc240c54e6b7e47622e8973d", upload-time = "2026-09-02T18:31:08Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp311-cp311-manylinux_2_28_aarch64.whl", hash = "sha256:08894195f84541edcbd09072e6c53b791d4cdd09f650b05473f35718a848fd7b", upload-time = "2026-09-02T18:31:13Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:673dbf5c9bbadfffab7a386b6dd7a0c219f1408a328b7b4e86d0ae551cdafa42", upload-time = "2026-09-02T18:31:19Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp312-cp312-linux_s390x.whl", hash = "sha256:07aefe1a437b6f1b41b0cba15e16583e2f43549ec9d062fcea8e7981a78e014a", upload-time = "2026-09-02T18:31:32Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:da8140c3d4a41500d29710e35bf8e66a4295ec31026487c69f54a3f583310f8d", upload-time = "2026-09-02T18:31:37Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:a09987c95ec4cffdb6df798d3d641558110a334cfccce22f2f046d83142bc260", upload-time = "2026-09-02T18:31:42Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp313-cp313-linux_s390x.whl", hash = "sha256:d87cfff3af33c937b88c9bc6c0dfa17f2156e2599f63447c696f2345928b518a", upload-time = "2026-09-02T18:31:55Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:092d5c12938850dfbd90a654b3c8dac34c33e300f88eb19ee6f4ef93992c6347", upload-time = "2026-09-02T18:31:59Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:160e1bc46aeded3111d2801f8ae10dc9a1b946843a7e126b4dbf5e19c5706e95", upload-time = "2026-09-02T18:32:05Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp314-cp314-linux_s390x.whl", hash = "sha256:266a253980047f3c037191f45d7e7ecfa838d13102141ca57b86fcc892663004", upload-time = "2026-09-02T18:32:17Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:27b34640fea7268862961b734c723873e15b1c2657b1eb84bcfac053e5841527", upload-time = "2026-09-02T18:32:23Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:f152f41dc5dc462afe0de780e451ebb47ea8b4451f8f919f9537aa8e2cbe1d7e", upload-time = "2026-09-02T18:32:29Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp314-cp314t-linux_s390x.whl", hash = "sha256:c1d81be03f715eca5b065fc767f73b2a26668a16d614e163a4378a3f38a5e471", upload-time = "2026-09-02T18:32:39Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:a6ff46c0c0c4f5b9b399dff5e4856a98ce18e61ca14ad74b21790174c7cbde08", upload-time = "2026-09-02T18:32:43Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.0%2Bcpu-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:2baf9cbaef964d821465df0c53a91cc01b2d0ea29ebd199e2f9c7d27a7fc70a4", upload-time = "2026-09-02T18:32:48Z" },
 ]
 
 [[package]]
@@ -1516,7 +1517,7 @@ test = [
 requires-dist = [
     { name = "rebel-compiler", marker = "platform_machine == 'aarch64' and extra == 'runtime'", specifier = "~=0.13.0.dev246", index = "https://pypi.rebellions.in/simple/" },
     { name = "rebel-compiler", marker = "platform_machine != 'aarch64' and extra == 'runtime'", specifier = "~=0.13.0.dev246" },
-    { name = "torch", specifier = "==2.13.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", specifier = "==2.14.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
 ]
 provides-extras = ["runtime"]
 
@@ -1531,7 +1532,7 @@ build = [
     { name = "rebel-compiler", marker = "platform_machine != 'aarch64'" },
     { name = "rebel-compiler", marker = "platform_machine == 'aarch64'", index = "https://pypi.rebellions.in/simple/" },
     { name = "setuptools-scm", specifier = ">=10.3.4,<10.4.0" },
-    { name = "torch", specifier = "==2.13.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", specifier = "==2.14.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
 ]
 ci = [
     { name = "auditwheel", specifier = ">=6.8.2,<6.9.0" },
@@ -1548,7 +1549,7 @@ dev = [
     { name = "editables", specifier = ">=0.6,<0.7" },
     { name = "expecttest", specifier = ">=0.3.0,<0.4.0" },
     { name = "hatchling", specifier = ">=1.32.4,<1.33.0" },
-    { name = "lintrunner", specifier = "==0.12.11" },
+    { name = "lintrunner", specifier = "==0.13.0" },
     { name = "ninja", specifier = ">=1.13.2,<1.14.0" },
     { name = "packaging", specifier = ">=26.3,<26.4" },
     { name = "pygithub", specifier = ">=2.10.0,<2.11.0" },
@@ -1562,7 +1563,7 @@ dev = [
     { name = "setuptools-scm", specifier = ">=10.3.4,<10.4.0" },
     { name = "taplo", specifier = ">=0.9.3,<0.10.0" },
     { name = "tomlkit", specifier = ">=0.15.2,<0.16.0" },
-    { name = "torch", specifier = "==2.13.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", specifier = "==2.14.0+cpu", index = "https://download.pytorch.org/whl/cpu" },
     { name = "transformers", specifier = "==4.49.0" },
     { name = "twine", specifier = ">=7.0.0,<7.1.0" },
     { name = "yamllint", specifier = ">=1.38.0,<1.39.0" },
@@ -1570,7 +1571,7 @@ dev = [
 lint = [
     { name = "auditwheel", specifier = ">=6.8.2,<6.9.0" },
     { name = "deptry", specifier = ">=0.25.1,<0.26.0" },
-    { name = "lintrunner", specifier = "==0.12.11" },
+    { name = "lintrunner", specifier = "==0.13.0" },
     { name = "packaging", specifier = ">=26.3,<26.4" },
     { name = "pygithub", specifier = ">=2.10.0,<2.11.0" },
     { name = "requests", specifier = ">=2.34.2,<2.35.0" },

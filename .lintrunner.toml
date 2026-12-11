@@ -29,6 +29,8 @@ exclude_patterns = [
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/pyrefly_linter.py',
   '--config=pyrefly.toml',
@@ -103,6 +105,8 @@ include_patterns = ['aten/src/ATen/native/native_functions.yaml']
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/nativefunctions_linter.py',
   '--native-functions-yml=aten/src/ATen/native/native_functions.yaml',
@@ -370,6 +374,8 @@ include_patterns = ['**/*.cmake', '**/*.cmake.in', '**/CMakeLists.txt']
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/cmake_linter.py',
   '--config=.cmakelintrc',
@@ -383,6 +389,8 @@ include_patterns = ['**/*.sh']
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/shellcheck_linter.py',
   '--',
@@ -395,6 +403,8 @@ include_patterns = ['test/**/test_*.py']
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/test_has_main_linter.py',
   '--',
@@ -470,6 +480,8 @@ exclude_patterns = [
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/codespell_linter.py',
   '--',
@@ -487,6 +499,8 @@ exclude_patterns = [
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/pyfmt_linter.py',
   '--',
@@ -500,6 +514,8 @@ include_patterns = ['**/pyproject.toml']
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/pyproject_linter.py',
   '--',
@@ -523,6 +539,8 @@ exclude_patterns = [
 command = [
   'uv',
   'run',
+  '--python',
+  '3.10',
   '--script',
   'tools/linter/adapters/ruff_linter.py',
   '--config=pyproject.toml',
