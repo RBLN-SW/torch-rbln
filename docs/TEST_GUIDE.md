@@ -411,7 +411,8 @@ From `test/utils.py`:
 
 | Utility                                | Description                                                                                                                     |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `SUPPORTED_DTYPES`                     | Baseline dtype list for RBLN backend tests, derived from `torch_rbln._internal.ops_utils.SupportedDtypes.dispatch`.             |
+| `SUPPORTED_DTYPES`                     | Baseline dtypes for RBLN tests: the device-resident dtypes in `get_device_capability()`. Excludes int64 and opt-in dtypes.      |
+| `DISPATCH_DTYPES`                      | All eager dispatch dtypes, including int64 and opt-in dtypes, for tests that cover the dispatch catalog.                        |
 | `set_deterministic_seeds(seed)`        | Sets `torch`, `numpy`, and `random` seeds. Must be called in each spawned process for reproducibility.                          |
 | `run_in_isolated_process(func, *args)` | Runs `func` in a fresh `spawn`-method process. Useful when tests need clean process state. `func` and `args` must be picklable. |
 | `run_ranks(test_func, args, nprocs)`   | Forks ranks with `torch` preloaded; import-time env values retain the forkserver's settings. Vary them with `mp.spawn`.         |
@@ -427,7 +428,7 @@ operators not supported on the RBLN backend:
 - Parses `aten/src/ATen/native/native_functions.yaml` for ops with `PrivateUse1`
   dispatch keys
 - Skips tests for ops not in the parsed list
-- Skips unsupported dtypes (only `SUPPORTED_DTYPES` are allowed, with exceptions
+- Skips unsupported dtypes (only `DISPATCH_DTYPES` are allowed, with exceptions
   for CPU-fallback dtype tests like SDPA)
 - Skips specific known-failing tests listed in `_skipped_tests`
 - Skips the `_refs.*` OpInfos, which test upstream's Python decompositions rather

@@ -7,9 +7,8 @@ Coverage:
   1. Static-init registration — each handler installs itself at .so load
      time. Verified via ``torch_rbln._C._cpu_fast_path_registered``.
   2. Numerical correctness — the handlers run inside ``cpu_fallback_rbln``,
-     which integer ops reach on every call (int dtypes are outside the
-     dispatch catalog). Compare against the same op on a CPU reference
-     tensor.
+     which int16/int32 ops reach because their dtypes are outside the default
+     dispatch catalog. Compare against the same op on a CPU reference tensor.
   3. Guard fallthrough — when a handler's preconditions (dtype / contig /
      shape / broadcast / alpha) are not met, it returns ``false`` and the
      generic ``redispatchBoxed(CPU)`` path runs instead. The result must
@@ -60,21 +59,15 @@ class TestCPUFastPathRegistration(TestCase):
 
 @pytest.mark.npu(count=1)
 class TestIntSubFastPath(TestCase):
-    """`aten::sub.out` integer fast path. Int dtypes are outside the dispatch catalog,
-    so int ops fall back to CPU; the handler runs a host loop (int64 accumulate, stored
-    in out dtype). Covers same-shape, scalar/last-dim broadcast, all int widths, and the
-    alpha != 1 guard fall-through.
+    """`aten::sub.out` integer fast path. int16/int32 are outside the dispatch catalog,
+    so their ops fall back to CPU; the handler runs a host loop (int64 accumulate,
+    stored in out dtype). Covers same-shape, scalar/last-dim broadcast, int16 and
+    int32, and the alpha != 1 guard fall-through.
     """
 
     def test_int32_same_shape_matches_cpu(self):
         cpu_a = torch.tensor([5, 3, 9, 1], dtype=torch.int32)
         cpu_b = torch.tensor([1, 2, 3, 4], dtype=torch.int32)
-        ra, rb = cpu_a.to("rbln"), cpu_b.to("rbln")
-        self.assertEqual((ra - rb).cpu(), cpu_a - cpu_b)
-
-    def test_int64_same_shape_matches_cpu(self):
-        cpu_a = torch.tensor([5, 3, 9, 1], dtype=torch.int64)
-        cpu_b = torch.tensor([1, 2, 3, 4], dtype=torch.int64)
         ra, rb = cpu_a.to("rbln"), cpu_b.to("rbln")
         self.assertEqual((ra - rb).cpu(), cpu_a - cpu_b)
 

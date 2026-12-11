@@ -519,6 +519,64 @@ class TestRegisteredPythonOps(TestCase):
 
     rbln_device = torch.device("rbln:0")
 
+    @parametrize(
+        "op_name, size",
+        # The cast check runs before the alignment check: one unaligned size is enough.
+        [(op_name, size) for op_name in ("div", "rsqrt", "sigmoid", "log") for size in (0, 64)] + [("div", 20)],
+    )
+    def test_int64_float_result_rejects_integer_out(self, op_name, size):
+        op = getattr(torch, op_name)
+        x = torch.ones(size, dtype=torch.int64)
+        args = (x, x) if op_name == "div" else (x,)
+        with self.assertRaisesRegex(RuntimeError, "cast"):
+            op(*args, out=torch.empty_like(x))
+        device_args = tuple(t.to(self.rbln_device) for t in args)
+        with self.assertRaisesRegex(RuntimeError, "cast"):
+            op(*device_args, out=torch.empty_like(device_args[0]))
+
+    @parametrize("op_name", ["add", "sub", "mul", "clamp"])
+    @parametrize("size", [0, 64])
+    def test_int64_float_scalar_rejects_integer_out(self, op_name, size):
+        # The dtype gates skip a Python scalar, so input and out dtypes match here.
+        ops = {
+            "add": lambda x, out: torch.add(x, 1.5, out=out),
+            "sub": lambda x, out: torch.sub(x, 0.5, out=out),
+            "mul": lambda x, out: torch.mul(x, 0.5, out=out),
+            "clamp": lambda x, out: torch.clamp(x, -0.5, 0.5, out=out),
+        }
+        for device in (torch.device("cpu"), self.rbln_device):
+            with self.subTest(device=device):
+                x = torch.arange(size, dtype=torch.int64, device=device) - 2
+                with self.assertRaisesRegex(RuntimeError, "cast|expected Float"):
+                    ops[op_name](x, torch.empty_like(x))
+
+    @parametrize("exponent, message", [(0.5, "cast"), (2.0, "cast"), (-1, "negative integer powers")])
+    @parametrize("size", [0, 64])
+    def test_int64_pow_rejects_invalid_out(self, exponent, message, size):
+        for device in (torch.device("cpu"), self.rbln_device):
+            with self.subTest(device=device):
+                x = torch.full((size,), 4, dtype=torch.int64, device=device)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    torch.pow(x, exponent, out=torch.empty_like(x))
+
+    @parametrize("rounding_mode", ["floor", "trunc"])
+    def test_div_rounding_float_result_rejects_integer_out(self, rounding_mode):
+        x = torch.full((64,), -5, dtype=torch.int64)
+        with self.assertRaisesRegex(RuntimeError, "cast"):
+            torch.div(x, 2.0, rounding_mode=rounding_mode, out=torch.empty_like(x))
+        x = x.to(self.rbln_device)
+        _C._warmcache_clear()
+        with self.assertRaisesRegex(RuntimeError, "cast"):
+            torch.div(x, 2.0, rounding_mode=rounding_mode, out=torch.empty_like(x))
+
+    @parametrize("op_name", ["ceil", "floor"])
+    def test_int64_rounding_preserves_values(self, op_name):
+        op = getattr(torch, op_name)
+        x = torch.arange(-32, 32, dtype=torch.int64) * ((1 << 34) + 1)
+        result = op(x.to(self.rbln_device))
+        self.assertEqual(result.device, self.rbln_device)
+        torch.testing.assert_close(result.cpu(), op(x), rtol=0, atol=0)
+
     @dtypes(*SUPPORTED_DTYPES)
     @parametrize("shape", TEST_SHAPES_SUBSET)
     def test_add(self, dtype, shape):

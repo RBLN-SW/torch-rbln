@@ -564,11 +564,10 @@ def test_compile_only_decorator_form_is_allowed():
     assert "OK" in proc.stdout
 
 
-def test_eager_device_dtype_op_executes_on_dummy_context():
-    # Same contract for an eager op, across every dispatch dtype, a unary (softmax) and
-    # a binary (add) op, and aligned + unaligned last dims (the unaligned one takes the
-    # 64-alignment CPU fallback). No _NO_NPU_MAP, as in
-    # test_compiled_graph_executes_on_dummy_context.
+def test_eager_dispatch_dtype_ops_return_rbln_metadata_in_dummy_mode():
+    # Dummy mode exposes output metadata for dispatch dtypes. int64 is included
+    # because the pinned compiler accepts it and keeps arithmetic on the host.
+    # No _NO_NPU_MAP, as in test_compiled_graph_executes_on_dummy_context.
     proc = _run_with_dummy(
         """
         import torch, torch_rbln
@@ -577,7 +576,8 @@ def test_eager_device_dtype_op_executes_on_dummy_context():
             for shape in [(4, 64), (4, 8)]:  # aligned and unaligned last dim
                 a = torch.ones(*shape, device="rbln:0", dtype=dt)
                 b = torch.ones(*shape, device="rbln:0", dtype=dt)
-                for out in (torch.softmax(a, dim=-1), a + b):
+                outs = (torch.softmax(a, dim=-1), a + b) if dt.is_floating_point else (a + b,)
+                for out in outs:
                     assert out.device.type == "rbln", (dt, shape, out.device)
                     assert out.dtype == dt and tuple(out.shape) == shape, (dt, shape, out.dtype, out.shape)
         print("OK")

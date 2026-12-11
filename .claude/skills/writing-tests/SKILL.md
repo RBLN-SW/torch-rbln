@@ -129,15 +129,17 @@ Assertion rewriting is off (`--assert=plain` in `pyproject.toml`), so a bare
 `assert a == b` prints no values when it fails. Use `self.assertEqual`,
 `torch.testing.assert_close`, or pass a message.
 
-To assert an op ran on the device, **assert it** — do not infer it from the
-values. An input that is not fp16, bf16 or fp32 takes the host path on every
-route; in eager, a single-tensor op whose last dimension is not a multiple of 64
-does too (`compile_and_run_view_aware` in `ops_utils.py`). The result then
-matches the CPU reference exactly; the test passes without ever reaching the
-kernel. `test/rbln/test_dispatch_shim_precheck.py` is the worked example from
-both directions: `_C._warmcache_size()` before and after, because a CPU fallback
-never primes the warm cache. `_C._dispatch_fallback_by_op()` gives per-op
-fallback counts for the same purpose, for every fallback path.
+To assert an op ran on the device, use the runtime's device context count:
+`entry.runtime().get_num_device_context()` on the eager program's
+`_compiled_op_cache` entry. Do not pin that count in a test of
+torch-rbln's dispatch: placement is the compiler's decision, and a later
+compiler can change it. The default eager dispatch catalog admits int64, but
+the pinned compiler keeps ordinary int64 arithmetic on the host. In the common
+eager Python path, `compile_and_run_view_aware` in `ops_utils.py` can fall back
+on a single-tensor op whose last dimension is not a multiple of 64.
+`test/rbln/test_dispatch_shim_precheck.py` uses `_C._warmcache_size()` to check
+that eager dispatch installed a compiled program. `_C._dispatch_fallback_by_op()`
+reports per-op torch-rbln fallback counts for every fallback path.
 
 `xfail_strict = true`: an `xfail` that starts passing fails the suite.
 `xfail_rebel` / `xfail_atom` (`test/utils.py`) are the strict,

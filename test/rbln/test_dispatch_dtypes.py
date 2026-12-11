@@ -59,6 +59,54 @@ def _run_int32_scenario(**env) -> tuple[str, dict, dict]:
     )
 
 
+@pytest.mark.npu(count=1)
+class TestInt64Dispatch(TestCase):
+    def test_default_int64_dispatch(self):
+        code = r"""
+import torch, torch_rbln
+from torch_rbln import _C
+
+a = (torch.arange(128, dtype=torch.int64).reshape(2, 64) - 32) * ((1 << 34) + 1)
+b = torch.full_like(a, 3)
+x, y = a.to("rbln"), b.to("rbln")
+_C._dispatch_fallback_by_op_reset()
+
+ops = (
+    lambda x, y: x * y,
+    lambda x, y: x == 0,
+    lambda x, y: x > 0,
+    lambda x, y: x.masked_fill(x == 0, 7),
+    lambda x, y: torch.where(x > 0, x, y),
+)
+for op in ops:
+    for _ in range(2):
+        result = op(x, y)
+        assert result.device.type == "rbln", f"expected an rbln result, got {result.device}"
+        torch.testing.assert_close(result.cpu(), op(a, b), rtol=0, atol=0)
+print("RESULT", dict(_C._dispatch_fallback_by_op()))
+"""
+        fallbacks = run_snippet(code, unset=("TORCH_RBLN_DISPATCH_DTYPES", "TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK"))
+        self.assertEqual(fallbacks, {}, "an int64 eager op used torch-rbln CPU fallback")
+
+    def test_int64_rounded_division_by_zero_raises(self):
+        # A broken compiled host kernel can terminate the process with SIGFPE.
+        code = r"""
+import torch
+
+x = torch.ones(64, dtype=torch.int64, device="rbln")
+y = torch.zeros_like(x)
+errors = []
+for mode in ("floor", "trunc"):
+    try:
+        torch.div(x, y, rounding_mode=mode)
+    except RuntimeError as error:
+        errors.append(str(error))
+print("RESULT", errors)
+"""
+        errors = run_snippet(code, unset=("TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK",))
+        self.assertEqual(errors, ["ZeroDivisionError", "ZeroDivisionError"])
+
+
 class TestDispatchDtypesEnv(TestCase):
     def test_env_parsing(self):
         with pytest.MonkeyPatch.context() as mp:
@@ -66,7 +114,7 @@ class TestDispatchDtypesEnv(TestCase):
             self.assertEqual(_dispatch_extension_from_env(), ())
             # torch names and torch aliases; catalog dtypes and repeats are skipped
             mp.setenv("TORCH_RBLN_DISPATCH_DTYPES", " int32, float64,float32, int, long ,")
-            self.assertEqual(_dispatch_extension_from_env(), (torch.int32, torch.float64, torch.int64))
+            self.assertEqual(_dispatch_extension_from_env(), (torch.int32, torch.float64))
             mp.setenv("TORCH_RBLN_DISPATCH_DTYPES", "int32, float3")
             with self.assertRaisesRegex(ValueError, "'float3' is not a torch dtype name"):
                 _dispatch_extension_from_env()

@@ -16,7 +16,10 @@ from torch_rbln._internal.ops_utils import SupportedDtypes
 from torch_rbln._internal.rdma_env import apply_default_rbln_network_environment
 
 
-SUPPORTED_DTYPES = list(SupportedDtypes.dispatch)
+DISPATCH_DTYPES = list(SupportedDtypes.dispatch)
+# get_device_capability() returns a set, whose order changes between processes.
+# Sort it so that every pytest-xdist worker collects the tests in one order.
+SUPPORTED_DTYPES = sorted(torch.accelerator.get_device_capability()["supported_dtypes"], key=str)
 
 FP32_DEVICE_RANGE = (2.0**-29, 8.0e9)
 

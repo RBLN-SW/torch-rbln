@@ -40,7 +40,7 @@ import torch
 from torch.testing._internal.common_device_type import dtypes, instantiate_device_type_tests
 from torch.testing._internal.common_utils import parametrize, run_tests, TestCase
 
-from test.utils import SUPPORTED_DTYPES
+from test.utils import DISPATCH_DTYPES, SUPPORTED_DTYPES
 from torch_rbln import _C
 from torch_rbln._internal.compile_cache import _compiled_op_cache
 from torch_rbln._internal.device_arch_utils import is_atom_device
@@ -87,7 +87,7 @@ class TestBoolOperandCompilation(TestCase):
         _C._warmcache_clear()
         _C._dispatch_fallback_by_op_reset()
 
-    @dtypes(*SUPPORTED_DTYPES)
+    @dtypes(*DISPATCH_DTYPES)
     def test_where_compiles_and_warm_hit_reads_updated_input(self, device, dtype):
         x_cpu = torch.arange(256, dtype=dtype).reshape(4, 64)
         mask_cpu = torch.arange(256).reshape(4, 64) % 2 == 0
@@ -109,7 +109,7 @@ class TestBoolOperandCompilation(TestCase):
             "where used dispatch CPU fallback",
         )
 
-    @dtypes(*SUPPORTED_DTYPES)
+    @dtypes(*DISPATCH_DTYPES)
     def test_masked_fill_inplace_reuses_program_without_copy_back(self, device, dtype):
         x_cpu = torch.arange(256, dtype=dtype).reshape(4, 64)
         mask_cpu = torch.arange(256).reshape(4, 64) % 2 == 0
@@ -417,7 +417,7 @@ class TestDispatchShimLastDimOneBroadcast(TestCase):
         with self._expect_warm_hit():
             self.assertEqual((x * s).cpu(), x.cpu() * 0.5)
 
-    @dtypes(*SUPPORTED_DTYPES)
+    @dtypes(*DISPATCH_DTYPES)
     @parametrize("op", [torch.eq, torch.ne, torch.gt, torch.ge, torch.lt, torch.le])
     def test_comparison_broadcast_warm_hit_reads_updated_input(self, dtype, op) -> None:
         x_cpu = torch.arange(4 * 64, dtype=dtype).reshape(4, 64)
@@ -611,15 +611,10 @@ class TestDispatchShimNanInfFallback(TestCase):
         result = z.to("cpu")
         self.assertTrue(torch.isnan(result[0]))
 
-    @dtypes(*SUPPORTED_DTYPES)
-    def test_clean_input_takes_device_path(self, dtype) -> None:
-        # Regression: clean inputs of every dispatch dtype must NOT be
-        # misclassified as needing fallback. Two pieces of evidence: no CPU
-        # fallback was recorded on any path, and a warm-cache entry was
-        # installed (the fallback path never installs).
-        # Use a 64-elem-aligned shape so ``compile_and_run_view_aware`` keeps
-        # the call on the device path; unaligned last-dim now routes through
-        # ``cpu_fallback_path`` and never primes the warm cache.
+    @dtypes(*DISPATCH_DTYPES)
+    def test_clean_input_uses_compiled_path(self, dtype) -> None:
+        # Use an aligned shape so the alignment fallback cannot intercept the
+        # call. A warm-cache entry records compilation, including host programs.
         x = torch.arange(64, dtype=dtype, device="rbln")
         y = torch.ones(64, dtype=dtype, device="rbln")
         size_before = _C._warmcache_size()
@@ -669,17 +664,17 @@ class TestDispatchShimNanInfFallback(TestCase):
         self.assertEqual(result[n - 1].item(), float(n))
 
     def test_unaligned_clean_input_routes_to_cpu_fallback(self) -> None:
-        """Sibling to ``test_clean_input_takes_device_path``: locks in the
+        """Sibling to ``test_clean_input_uses_compiled_path``: locks in the
         ``compile_and_run_view_aware`` 64-alignment guard.
 
-        The two warm-cache tests above pick a 64-aligned shape so the device
-        path runs and primes the warm cache. This test inverts the contract
+        The warm-cache tests above use a 64-aligned shape to reach the compiler
+        and install a warm-cache entry. This test inverts the contract
         for unaligned shapes: clean fp16 inputs whose last-dim is NOT a
         multiple of 64 must route through ``cpu_fallback_path`` instead of
         torch.compile, and therefore must NOT install a warm-cache entry. If
         the alignment guard regresses (e.g. accidentally short-circuits to
         always-true or always-false), this test catches it from the other
-        direction than ``test_clean_input_takes_device_path``.
+        direction than ``test_clean_input_uses_compiled_path``.
 
         Correctness on the value side is also asserted: the cpu fallback
         result must match the upstream CPU result element-wise.

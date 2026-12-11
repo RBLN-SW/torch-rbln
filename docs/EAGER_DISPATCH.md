@@ -1,23 +1,33 @@
 # Eager dispatch: dtypes and fallbacks
 
-torch-rbln's eager path decides per op whether to compile it for the device or
-run it on the host (CPU fallback). The direction is to hand ops to the compiler
-and runtime and let them optimize, rather than second-guess them in torch-rbln.
-torch-rbln-side performance fallbacks are being removed in steps; what remains
-of them is transitional. Fallbacks that protect correctness stay.
+torch-rbln's eager path decides per op whether to call the compiler or use
+CPU fallback. The compiler decides where each part of a compiled program runs.
+The direction is to hand ops to the compiler and runtime and let them optimize,
+rather than second-guess them in torch-rbln. torch-rbln-side performance
+fallbacks are being removed in steps; what remains of them is transitional.
+Fallbacks that protect correctness stay.
 
-## What reaches the device
+## What reaches the compiler
 
-An op whose operands are all of a dispatch dtype reaches the compile path, where
-it is compiled per (op, shape, dtype) and run with `out=` bound to the caller's
-tensor. The dispatch dtypes are fp16, bf16 and fp32. The device may cast fp32
-ops to a custom float format, so an fp32 op can run in reduced precision and
-range: very large magnitudes saturate and very small ones flush to zero.
+The default dispatch dtypes are fp16, bf16, fp32 and int64. For eager ops that
+pass the dispatch checks below, the compiler builds a program per op, shape,
+and dtype. If the caller supplies `out=`, the result is written to that tensor.
+On the NPU, fp32 computation can use a custom float format with reduced
+precision and range. Very large magnitudes can saturate and very small ones can
+flush to zero.
 
-Every new (op, shape, dtype) costs a compile in every process, and eager
-programs are not cached on disk.
+The pinned compiler keeps ordinary int64 arithmetic on the host with full int64
+precision. It can narrow an eligible index operand to int32 at its use in an
+NPU computation (rebel-compiler #16880). An int64 result can have
+`device="rbln"` with host-backed storage.
+`torch.accelerator.get_device_capability()["supported_dtypes"]`
+reports fp16, bf16, and fp32, which can reside in NPU memory.
 
-## What stays on the host
+The first call for a new op, shape, and dtype compiles in each process, even
+when the entire program runs on the host. Later calls can reuse the program
+when the input shapes and dtypes match. Eager programs are not cached on disk.
+
+## When torch-rbln uses CPU fallback
 
 - Ops registered directly to the CPU fallback, which have no device
   implementation.
@@ -25,6 +35,8 @@ programs are not cached on disk.
   data operands (a bool predicate such as the `where` condition or the
   `masked_fill` mask is exempt), all-scalar inputs, a storage offset,
   re-entrancy.
+- Eager `div` with `rounding_mode="floor"` or `"trunc"` keeps the CPU fallback.
+  For int64, this preserves PyTorch's division-by-zero error.
 - With `TORCH_RBLN_CHECK_NAN_INF=ON`, NaN/Inf in a floating input also triggers
   CPU fallback unless deploy mode or the `nan_inf` / `all` fallback-disable
   setting overrides it. This host-side scan is off by default; device NaN/Inf
@@ -74,27 +86,22 @@ TORCH_RBLN_DISPATCH_DTYPES=<names>    admit more dtypes into the dispatch catalo
 ```
 
 Names are torch dtype names, comma-separated, as in `torch.<name>`: `float64`,
-`int32`, `int64`, `int16`, `int8`, `uint8`, `bool`, or a torch alias such as
-`double`, `int` or `long` (the dispatch dtypes are accepted and already
+`int32`, `int16`, `int8`, `uint8`, `bool`, or a torch alias such as
+`double`, `int` or `short` (the dispatch dtypes are accepted and already
 admitted). It is read once, at `import torch_rbln`, and the same set then
 governs both the Python gate and the C++ shim; changing it later has no effect.
 A name that is not a torch dtype, or a dtype outside that list, fails the
 import with an error that names the variable and the token.
 
-## Boundaries to know before admitting a dtype
+## Boundaries for extra dtypes
 
-- Integer arithmetic saturates on the device; the CPU wraps. `INT32_MAX + 1`,
-  `INT32_MIN - 1`, `65536 * 65536` and `-INT32_MIN` give different answers on
-  the two paths. Code that relies on wrap-around (hashes, counters, bit tricks)
-  must not run under an extended integer catalog.
-- float64 computes in the device's reduced precision, like fp32; int64 is
-  narrowed to 32 bits on the device, so values outside the int32 range are
-  wrong.
-- An admitted dtype takes the compile path, which places the result of a
-  mixed-device call such as `where(cpu_mask, a, b)` on the device. Before, the
-  C++ boxed fallback put it on the first argument's device; code that relied on
-  that must move its operands explicitly.
-- A device launch costs far more than the host op on small tensors; admitting a
-  dtype for glue-sized tensors makes them slower even when the result is right.
-
-These are why the other dtypes are not in the default catalog yet.
+- Arithmetic on extra integer dtypes can saturate on the NPU where CPU
+  arithmetic wraps. For example, `INT32_MAX + 1` gives different results on the
+  two paths.
+- The pinned compiler keeps float64 arithmetic on the host at full precision
+  even when `TORCH_RBLN_DISPATCH_DTYPES` admits float64. The first call still
+  compiles.
+- A compiled call such as `where(cpu_mask, a, b)` with `rbln` data operands
+  returns an `rbln` tensor. The C++ boxed fallback can put the result on the
+  first argument's device. Move the operands explicitly if placement matters.
+- For small tensors, a device launch can cost more than the host computation.

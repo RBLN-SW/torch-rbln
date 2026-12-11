@@ -487,8 +487,8 @@ inline std::optional<ScalarValue> wrapped_scalar_value(const at::Tensor& t) {
 // TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK turns 2 off with `dtype`, 3 with
 // `scalar` and 5 with `nan_inf` (or all three with `all`), as it turns off the
 // Python checks; the op then reaches the Python wrapper, which skips the same
-// checks and compiles it for the device. The out-dtype check below has no
-// switch.
+// checks and compiles it. The compiler places it on the device or the host.
+// The out-dtype check below has no switch.
 //
 // Inputs means args NOT schema-marked as write aliases (out-tensor skipped).
 // `skip_dtype_args` indexes positional args whose dtype check is ignored (e.g.

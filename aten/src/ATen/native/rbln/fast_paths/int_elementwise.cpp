@@ -1,6 +1,6 @@
-// Fast paths for the integer metadata arithmetic that the fp16-only RBLN
-// device cannot run natively and must fall back to CPU: sub.out / mul.out /
-// clamp.out on small int16/int32/int64 tensors.
+// CPU fallback fast paths for small int16/int32/int64 sub.out, mul.out, and
+// clamp.out calls. The handlers can still receive int64 tensors when another
+// check requires fallback, such as the mixed-dtype check.
 //
 // These show up every decode step in the attention metadata builder
 // (partition-size math: ``cs - pidx * partition_len``, ``clamp(.., 0, len)``)

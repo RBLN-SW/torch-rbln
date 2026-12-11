@@ -132,6 +132,11 @@ class OpCodeGenerator:
         if root_name in self.op_categories.COMPARE_OPS:
             code += self.templates.Validation.dtype_compare(root_name)
         else:
-            code += self.templates.Validation.dtype_default()
+            code += self.templates.Validation.dtype_default(
+                # A reduction's result dtype does not follow its positional args.
+                check_result=root_name not in self.op_categories.REDUCTION_OPS,
+                int_to_float=root_name in self.op_categories.INT_TO_FLOAT_OPS,
+                skip_args=self.op_categories.get_predicate_args(root_name),
+            )
 
         return code

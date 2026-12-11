@@ -16,8 +16,9 @@ that still fails.
 
 **Narrowing has a floor**. Shrink past it and the op stops reaching the device,
 the result matches CPU exactly, and that reads as "the bug went away". Two gates
-do this, and they do not apply everywhere. Dtype gates every route:
-`SUPPORTED_DTYPES` is fp16, bf16 and fp32 only. Alignment gates the eager Python
+do this, and they do not apply everywhere. Dtype gates every route: the default
+dispatch catalog is fp16, bf16, fp32 and int64, and the pinned compiler keeps
+ordinary int64 arithmetic on the host. Alignment gates the eager Python
 route: `compile_and_run_view_aware` (`ops_utils.py`) sends a single-tensor op to
 CPU fallback when any tensor argument's last dimension is not a multiple of 64,
 unless `TORCH_RBLN_DEV_DISABLE_OP_CPU_FALLBACK=align` is set. That condition
@@ -48,9 +49,9 @@ returned values:
 - `TORCH_RBLN_LOG_LEVEL=INFO` prints
   `` `aten::<op>` op ran on CPU instead of RBLN `` for every fallback.
   `_C._dispatch_fallback_by_op()` gives the same fact as a per-op count, for
-  every fallback path. `_C._warmcache_size()` grows only when the device path
-  compiled. Use whichever a script or a test can assert; the
-  returned values say nothing.
+  every fallback path. An increase in `_C._warmcache_size()` confirms that a
+  compiled program entered the C++ cache. Use the runtime's device context
+  count to determine placement.
 - `torch.rbln.explain()` attributes hidden overhead — dispatch, CPU fallback,
   host copies — and `with_stack=True` gives the call site. `docs/EXPLAIN.md` is
   the reference; read it before writing your own instrumentation.
